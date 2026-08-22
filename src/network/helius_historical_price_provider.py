@@ -116,22 +116,58 @@ class HeliusHistoricalPriceProvider:
             method="POST",
         )
 
-        try:
-            with urlopen(
-                request,
-                timeout=self.timeout_seconds,
-            ) as response:
-                response_payload = json.loads(
-                    response.read().decode("utf-8")
-                )
-        except HTTPError as error:
+        max_attempts = 4
+        backoff_base = 2.0
+        response_payload: Optional[Dict[str, Any]] = None
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                with urlopen(
+                    request,
+                    timeout=self.timeout_seconds,
+                ) as response:
+                    response_payload = json.loads(
+                        response.read().decode("utf-8")
+                    )
+                break
+            except HTTPError as error:
+                if error.code == 429 and attempt < max_attempts:
+                    retry_after = None
+                    try:
+                        header_val = error.headers.get("Retry-After")
+                        if header_val:
+                            retry_after = float(header_val)
+                    except Exception:
+                        pass
+
+                    sleep_seconds = (
+                        retry_after
+                        if retry_after is not None
+                        else (backoff_base ** (attempt - 1))
+                    )
+
+                    logger.warning(
+                        "[HELIUS_RATE_LIMIT] HTTP 429 during %s (attempt %d/%d). Retrying in %.1fs...",
+                        method,
+                        attempt,
+                        max_attempts,
+                        sleep_seconds,
+                    )
+                    time.sleep(sleep_seconds)
+                    continue
+
+                raise RuntimeError(
+                    f"Helius HTTP {error.code} during {method}"
+                ) from error
+            except URLError as error:
+                raise RuntimeError(
+                    f"Helius transport failure during {method}: {error}"
+                ) from error
+
+        if not isinstance(response_payload, dict):
             raise RuntimeError(
-                f"Helius HTTP {error.code} during {method}"
-            ) from error
-        except URLError as error:
-            raise RuntimeError(
-                f"Helius transport failure during {method}: {error}"
-            ) from error
+                f"Helius RPC {method} failed: Invalid or empty response payload."
+            )
 
         if "error" in response_payload:
             raise RuntimeError(
@@ -376,7 +412,7 @@ class HeliusHistoricalPriceProvider:
                 )
             )
 
-            time.sleep(0.02)
+            time.sleep(1.0)  # Avoid Helius rate limits
 
         events.sort(
             key=lambda event: (

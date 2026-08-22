@@ -1,0 +1,217 @@
+```diff
+diff --git a/live_main.py b/live_main.py
+--- a/live_main.py
++++ b/live_main.py
+@@ -248,20 +248,25 @@ class BackgroundAsyncEngineWorker(QThread):
+         ) -> None:
+             if self.engine is None or not telemetry:
+                 return
+ 
+-            # --- ML PROBABILITY INFERENCE GATE ---
+-            if hasattr(self, 'ml_engine') and self.ml_engine:
+-                probability, should_execute, status_message = self.ml_engine.evaluate(telemetry)
+-                logger.info(f"🤖 [ML INFERENCE] Mint: {token_mint[:12]}... | Outlier Probability: {probability:.4f} | Execute: {should_execute} | Reason: {status_message}")
+-                
+-                if not should_execute:
+-                    # Skip execution if model confidence is below the optimal 0.95 threshold
+-                    return
+-            # -------------------------------------
++            n_buys = int(telemetry.get("n_buys_30s", 0))
++            n_wallets = int(
++                telemetry.get(
++                    "n_distinct_wallets_30s",
++                    telemetry.get("unique_wallets_count", 0),
++                )
++            )
++            market_cap_usd = float(telemetry.get("market_cap_usd", 0.0))
++
++            if not (
++                2 <= n_buys <= 5
++                and n_wallets < 10
++                and market_cap_usd < 5000.0
++            ):
++                return
++
++            telemetry["hoody_selector_passed"] = True
+ 
+-            logger.info(f"📡 [EVALUATING LIVE TOKEN] Mint: {token_mint[:12]}... | Clearing ML Gate")
++            logger.info(f"📡 [EVALUATING LIVE TOKEN] Mint: {token_mint[:12]}... | HOODY_SELECTOR_PASSED")
+ 
+             log_payload = self._get_current_telemetry_payload()
+-            log_payload.update({"message": f"Evaluating ML-Approved Token: {token_mint[:8]}...", "event_type": "INFO"})
++            log_payload.update({"message": f"Evaluating Hoody Selector Token: {token_mint[:8]}...", "event_type": "INFO"})
+             self.telemetry_received.emit(log_payload)
+ 
+             trade_res = self.engine.on_trade_signal(
+diff --git a/src/orchestrator.py b/src/orchestrator.py
+--- a/src/orchestrator.py
++++ b/src/orchestrator.py
+@@ -239,73 +239,75 @@ class MainEngine:
+         telemetry_payload = telemetry or {}
+         telemetry_payload["mint"] = token_mint
+ 
+-        adaptive_boundaries = self.adaptive_agent.evaluate_decision_boundaries()
+-        min_buys_adaptive = int(adaptive_boundaries.get("min_buys_30s", 0))
+-
+-        if hasattr(self, 'gatekeeper') and hasattr(self.gatekeeper, 'threshold_updated'):
+-            self.gatekeeper.threshold_updated.emit({
+-                "hard_score_floor": self.config.get("ADMISSION_GATES", {}).get("hard_score_floor", 420),
+-                "risk_state": adaptive_boundaries.get("risk_state", "NORMAL")
+-            })
+-
+-        # --- ADAPTIVE BOUNDARY REJECTION ---
+-        if telemetry_payload.get("n_buys_30s", 0) < min_buys_adaptive:
+-            logger.info(f"🚫 [REJECTED: ADAPTIVE BOUNDARY] Mint: {token_mint[:12]}... | Buys ({telemetry_payload.get('n_buys_30s', 0)}) < Min Required ({min_buys_adaptive})")
+-            if self.audit_callback:
+-                score_data = SignalScore(
+-                    is_valid_signal=False,
+-                    violations=["ERR_ADAPTIVE_BOUNDARY"],
+-                    metadata={
+-                        "mint": token_mint, 
+-                        "failure_taxonomy": {"failure_code": "ERR_ADAPTIVE_BOUNDARY", "metrics": {"buy_count": telemetry_payload.get("n_buys_30s", 0), "min_required": min_buys_adaptive}},
+-                        "admission_passed": False,
+-                        **telemetry_payload
+-                    }
+-                )
+-                self.audit_callback(score_data)
+-            return {"status": "GATE_REJECTED", "reason": f"ADAPTIVE_BOUNDARY: Buys below hardened limit ({min_buys_adaptive})"}
+-
+-        signal_gate_eval = self.signal_computer.evaluate_admission_gates(telemetry_payload)
+-        if not signal_gate_eval.passed:
+-            logger.info(f"🚫 [REJECTED: ADMISSION GATES] Mint: {token_mint[:12]}... | Reason: {signal_gate_eval.reason}")
+-            if self.audit_callback:
+-                score_data = SignalScore(
+-                    is_valid_signal=False,
+-                    violations=["ERR_SIGNAL_COMPUTER_FAIL"],
+-                    metadata={
+-                        "mint": token_mint,
+-                        "failure_taxonomy": {"failure_code": signal_gate_eval.reason, "metrics": {}},
+-                        "admission_passed": False,
+-                        **telemetry_payload
+-                    }
+-                )
+-                self.audit_callback(score_data)
+-            return {"status": "GATE_REJECTED", "reason": signal_gate_eval.reason}
+-
+-        worker_gate_eval = self.gatekeeper.evaluate_gate(token_mint, telemetry_payload)
+-        if not worker_gate_eval.passed:
+-            logger.info(f"🛡️ [GATEKEEPER REJECT] Mint: {token_mint[:12]}... | Reason: {worker_gate_eval.reason}")
+-            if self.audit_callback:
+-                score_data = SignalScore(
+-                    is_valid_signal=False,
+-                    violations=["ERR_GATEKEEPER_FAIL"],
+-                    metadata={
+-                        "mint": token_mint,
+-                        "failure_taxonomy": {
+-                            "failure_code": "ERR_GATEKEEPER_FAIL", 
+-                            "metrics": {}
+-                        },
+-                        "admission_passed": False,
+-                        **telemetry_payload
+-                    }
+-                )
+-                self.audit_callback(score_data)
+-            return {"status": "GATE_REJECTED", "reason": worker_gate_eval.reason}
+-
+-        signal: SignalScore = self.signal_computer.evaluate_token_stream(
+-            base_score=base_score,
+-            window=window,
+-            safe_ratio=safe_ratio,
+-            top_3_wallet_concentration=top_3_concentration,
+-            d2p_dt2=d2p_dt2,
+-            telemetry=telemetry_payload
+-        )
+-
+-        if not signal.is_valid():
+-            reason_str = signal.violations[0] if signal.violations else "Empirical gates failed"
+-            logger.info(f"📉 [GATE REJECTED] Mint: {token_mint}... | Reason: {reason_str}")
+-            if self.audit_callback:
+-                self.audit_callback(signal)
+-            return {"status": "GATE_REJECTED", "reason": reason_str}
+-        
+-        if self.audit_callback:
+-            self.audit_callback(signal)
++        if not telemetry_payload.get("hoody_selector_passed", False):
++            adaptive_boundaries = self.adaptive_agent.evaluate_decision_boundaries()
++            min_buys_adaptive = int(adaptive_boundaries.get("min_buys_30s", 0))
++
++            if hasattr(self, 'gatekeeper') and hasattr(self.gatekeeper, 'threshold_updated'):
++                self.gatekeeper.threshold_updated.emit({
++                    "hard_score_floor": self.config.get("ADMISSION_GATES", {}).get("hard_score_floor", 420),
++                    "risk_state": adaptive_boundaries.get("risk_state", "NORMAL")
++                })
++
++            if telemetry_payload.get("n_buys_30s", 0) < min_buys_adaptive:
++                logger.info(f"🚫 [REJECTED: ADAPTIVE BOUNDARY] Mint: {token_mint[:12]}... | Buys ({telemetry_payload.get('n_buys_30s', 0)}) < Min Required ({min_buys_adaptive})")
++                if self.audit_callback:
++                    score_data = SignalScore(
++                        is_valid_signal=False,
++                        violations=["ERR_ADAPTIVE_BOUNDARY"],
++                        metadata={
++                            "mint": token_mint,
++                            "failure_taxonomy": {"failure_code": "ERR_ADAPTIVE_BOUNDARY", "metrics": {"buy_count": telemetry_payload.get("n_buys_30s", 0), "min_required": min_buys_adaptive}},
++                            "admission_passed": False,
++                            **telemetry_payload
++                        }
++                    )
++                    self.audit_callback(score_data)
++                return {"status": "GATE_REJECTED", "reason": f"ADAPTIVE_BOUNDARY: Buys below hardened limit ({min_buys_adaptive})"}
++
++            signal_gate_eval = self.signal_computer.evaluate_admission_gates(telemetry_payload)
++            if not signal_gate_eval.passed:
++                logger.info(f"🚫 [REJECTED: ADMISSION GATES] Mint: {token_mint[:12]}... | Reason: {signal_gate_eval.reason}")
++                if self.audit_callback:
++                    score_data = SignalScore(
++                        is_valid_signal=False,
++                        violations=["ERR_SIGNAL_COMPUTER_FAIL"],
++                        metadata={
++                            "mint": token_mint,
++                            "failure_taxonomy": {"failure_code": signal_gate_eval.reason, "metrics": {}},
++                            "admission_passed": False,
++                            **telemetry_payload
++                        }
++                    )
++                    self.audit_callback(score_data)
++                return {"status": "GATE_REJECTED", "reason": signal_gate_eval.reason}
++
++            worker_gate_eval = self.gatekeeper.evaluate_gate(token_mint, telemetry_payload)
++            if not worker_gate_eval.passed:
++                logger.info(f"🛡️ [GATEKEEPER REJECT] Mint: {token_mint[:12]}... | Reason: {worker_gate_eval.reason}")
++                if self.audit_callback:
++                    score_data = SignalScore(
++                        is_valid_signal=False,
++                        violations=["ERR_GATEKEEPER_FAIL"],
++                        metadata={
++                            "mint": token_mint,
++                            "failure_taxonomy": {
++                                "failure_code": "ERR_GATEKEEPER_FAIL",
++                                "metrics": {}
++                            },
++                            "admission_passed": False,
++                            **telemetry_payload
++                        }
++                    )
++                    self.audit_callback(score_data)
++                return {"status": "GATE_REJECTED", "reason": worker_gate_eval.reason}
++
++            signal: SignalScore = self.signal_computer.evaluate_token_stream(
++                base_score=base_score,
++                window=window,
++                safe_ratio=safe_ratio,
++                top_3_wallet_concentration=top_3_concentration,
++                d2p_dt2=d2p_dt2,
++                telemetry=telemetry_payload
++            )
++
++            if not signal.is_valid():
++                reason_str = signal.violations[0] if signal.violations else "Empirical gates failed"
++                logger.info(f"📉 [GATE REJECTED] Mint: {token_mint}... | Reason: {reason_str}")
++                if self.audit_callback:
++                    self.audit_callback(signal)
++                return {"status": "GATE_REJECTED", "reason": reason_str}
++
++            if self.audit_callback:
++                self.audit_callback(signal)
+ 
+         max_positions = int(self.config.get("GLOBAL_SETTINGS", {}).get("MAX_OPEN_POSITIONS", 20))
+```

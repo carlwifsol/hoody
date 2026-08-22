@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "roadmap_name": "H00DY Alpha Entry Intelligence Roadmap",
+  "description": "Persistent milestones for restart-safe paper trading, candidate-universe data collection, and Alpha entry-model calibration.",
+  "created_at": null,
+  "active_phase_id": "portfolio_state_integrity",
+  "phases": [
+    {
+      "id": "portfolio_state_integrity",
+      "name": "Persistent Portfolio State",
+      "description": "Eliminate session resets and preserve paper-wallet and open-position state across restarts.",
+      "goals": [
+        {
+          "id": "paper_wallet_state_created",
+          "name": "Create persistent paper wallet state",
+          "metric_path": "portfolio_state.exists",
+          "operator": "equals",
+          "target": true,
+          "status": "ACTIVE",
+          "priority": 1
+        },
+        {
+          "id": "position_state_restored",
+          "name": "Restore persisted open positions",
+          "metric_path": "recovery.restored_positions",
+          "operator": "greater_than_or_equal",
+          "target": 0,
+          "status": "LOCKED",
+          "priority": 2
+        },
+        {
+          "id": "restart_reconciliation_complete",
+          "name": "Complete restart reconciliation",
+          "metric_path": "recovery.last_reconciliation_status",
+          "operator": "in",
+          "target": [
+            "RECONCILED",
+            "NO_OPEN_POSITIONS"
+          ],
+          "status": "LOCKED",
+          "priority": 3
+        }
+      ]
+    },
+    {
+      "id": "candidate_universe_collection",
+      "name": "Candidate Universe Collection",
+      "description": "Observe and label every completed 32-second candidate window, regardless of Alpha selection.",
+      "goals": [
+        {
+          "id": "candidate_observer_online",
+          "name": "Candidate observer online",
+          "metric_path": "candidate_observer.status",
+          "operator": "equals",
+          "target": "ONLINE",
+          "status": "LOCKED",
+          "priority": 1
+        },
+        {
+          "id": "candidate_sample_40",
+          "name": "Collect first 40 labeled candidates",
+          "metric_path": "candidate_observer.labeled_candidates",
+          "operator": "greater_than_or_equal",
+          "target": 40,
+          "status": "LOCKED",
+          "priority": 2
+        },
+        {
+          "id": "candidate_sample_100",
+          "name": "Collect 100 labeled candidates",
+          "metric_path": "candidate_observer.labeled_candidates",
+          "operator": "greater_than_or_equal",
+          "target": 100,
+          "status": "LOCKED",
+          "priority": 3
+        }
+      ]
+    },
+    {
+      "id": "entry_model_calibration",
+      "name": "Alpha Entry Model Calibration",
+      "description": "Build a two-class forward-path entry model from the full candidate universe.",
+      "goals": [
+        {
+          "id": "dual_class_dataset",
+          "name": "Collect both entry-label classes",
+          "metric_path": "candidate_observer.class_coverage",
+          "operator": "contains_all",
+          "target": [
+            0,
+            1
+          ],
+          "status": "LOCKED",
+          "priority": 1
+        },
+        {
+          "id": "minimum_positive_labels",
+          "name": "Collect 8 positive entry labels",
+          "metric_path": "candidate_observer.positive_labels",
+          "operator": "greater_than_or_equal",
+          "target": 8,
+          "status": "LOCKED",
+          "priority": 2
+        },
+        {
+          "id": "minimum_negative_labels",
+          "name": "Collect 8 negative entry labels",
+          "metric_path": "candidate_observer.negative_labels",
+          "operator": "greater_than_or_equal",
+          "target": 8,
+          "status": "LOCKED",
+          "priority": 3
+        },
+        {
+          "id": "first_candidate_model",
+          "name": "Train first candidate-universe entry model",
+          "metric_path": "calibrator.training_status",
+          "operator": "equals",
+          "target": "TRAINED",
+          "status": "LOCKED",
+          "priority": 4
+        }
+      ]
+    },
+    {
+      "id": "selection_quality_validation",
+      "name": "Selection Quality Validation",
+      "description": "Validate Alpha selection against fixed 180-second forward-price outcomes.",
+      "goals": [
+        {
+          "id": "oof_threshold_support",
+          "name": "Obtain threshold calibration support",
+          "metric_path": "calibrator.threshold_oof_support",
+          "operator": "greater_than_or_equal",
+          "target": 10,
+          "status": "LOCKED",
+          "priority": 1
+        },
+        {
+          "id": "threshold_calibrated",
+          "name": "Calibrate Alpha threshold from out-of-fold evidence",
+          "metric_path": "calibrator.threshold_calibrated_from_oof",
+          "operator": "equals",
+          "target": true,
+          "status": "LOCKED",
+          "priority": 2
+        },
+        {
+          "id": "selected_vs_rejected_analysis",
+          "name": "Compare selected and rejected candidate labels",
+          "metric_path": "candidate_observer.selection_cohorts_ready",
+          "operator": "equals",
+          "target": true,
+          "status": "LOCKED",
+          "priority": 3
+        }
+      ]
+    }
+  ]
+}

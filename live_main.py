@@ -472,9 +472,16 @@ class BackgroundAsyncEngineWorker(QThread):
                 telemetry.get("capital_density_sol"),
                 telemetry.get("acceleration_ratio"),
             )
-            
+
+            # --- NEW: SHADOW STRATEGY SUPERVISOR HOOK ---
+            if hasattr(self, "swarm_agent") and self.swarm_agent:
+                strat_report = self.swarm_agent.evaluate_strategies(telemetry)
+                # Emit the real generated text report directly to the terminal
+                logger.info(f"\n{strat_report}\n")
+            # --------------------------------------------
+
             try:
-                candidate_probability = predict_probability(telemetry) 
+                candidate_probability = predict_probability(telemetry)
             except Exception:
                 logger.exception(
                     "[SELECTOR_INFERENCE_ERROR] mint=%s telemetry_keys=%s",
@@ -551,6 +558,23 @@ class BackgroundAsyncEngineWorker(QThread):
                 "event_type": "INFO"
             })
             self.telemetry_received.emit(log_payload)
+
+            # --- FIBONACCI TELEMETRY INTERCEPT (READ-ONLY) ---
+            try:
+                from fib_telemetry_adapter import run_fib_telemetry
+                # Execute synchronously; ensure Helius provider is wrapped in timeout
+                fib_payload = run_fib_telemetry(token_mint, telemetry, self.config)
+                telemetry.update(fib_payload)
+                
+                fib_log_payload = self._get_current_telemetry_payload()
+                fib_log_payload.update({
+                    "message": f"FIB AUDIT: {fib_payload.get('fib_reason', 'N/A')}",
+                    "event_type": "INFO"
+                })
+                self.telemetry_received.emit(fib_log_payload)
+            except ImportError:
+                pass
+            # -------------------------------------------------
 
             trade_res = self.engine.on_trade_signal(
                 token_mint=token_mint,
