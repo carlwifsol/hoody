@@ -1,0 +1,7 @@
+cohort,n,hit_125x_pct,hit_150x_pct,hit_200x_pct,median_peak_x,mean_peak_x,median_trough_x
+All labeled candidates,947,14.26,11.93,10.14,1.0,1083.6472,1.0
+"Hoody exact: 2-5 buys, wallets <10, MC <5k",120,7.5,6.67,5.0,1.0,1.6981,1.0
+"Buy 0-1, wallets <10, MC <5k",57,3.51,3.51,3.51,1.0,1.1248,1.0
+"Buy 6-10, wallets <10, MC <5k",140,6.43,5.71,5.0,1.0,5.9111,1.0
+"Buys 2-5, wallets 10-19, MC <5k",1,0.0,0.0,0.0,1.0,1.0,0.0
+"Buys 2-5, wallets <10, MC 5k-10k",6,0.0,0.0,0.0,1.0,1.0,0.6647

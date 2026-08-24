@@ -1,0 +1,43 @@
+{
+  "generated_at_utc": "2026-08-13T06:42:23.893793+00:00",
+  "mode": "ACCEPTANCE_SIX_ROUTE_SAMPLE",
+  "source": {
+    "migration_wrapper": "39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg",
+    "lookback_hours": 24.0
+  },
+  "pinned_protocol_sources": {
+    "pump_amm_program": "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA",
+    "pump_amm_idl_commit": "9c82f61cb711b044a17f770ab8ce9f9bdf78f333",
+    "pump_amm_idl_sha256": "6b5c7ec4e5ef9742fa99dc57b0d75b1031b379bba02a7e1b3c5a4cad68d77e56",
+    "raydium_amm_v4_program": "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
+    "raydium_cpmm_program": "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C",
+    "raydium_cpmm_idl_commit": "e7e0c96fe77bcf6a020b84a44c47a722aac8e359",
+    "raydium_cpmm_idl_sha256": "1202f6dc8e1c3216598f2ad5c620b9aa8c64ac584563fafed68125c27fb6df81"
+  },
+  "candidate_counts": {
+    "processed": 3,
+    "verified_price_paths": 2,
+    "verified_2x": 0,
+    "by_route": {
+      "PUMPSWAP": 3
+    },
+    "verified_by_route": {
+      "PUMPSWAP": 2
+    },
+    "verified_2x_by_route": {}
+  },
+  "acceptance_coverage": {
+    "PUMPSWAP": 3,
+    "RAYDIUM_AMM_V4": 0,
+    "RAYDIUM_CPMM": 0
+  },
+  "classification_counts": {
+    "UNRESOLVED_PRICE_PATH": 1,
+    "VERIFIED_PRICE_PATH": 2
+  },
+  "reason_counts": {
+    "NO_EXACT_ROUTE_VAULT_PRICE_AT_OR_BEFORE_32S": 1,
+    "EXACT_ROUTE_POOL_VAULT_PRICE_PATH": 2
+  },
+  "wallet_feature_note": "Wallet-count fields are intentionally null in this first canonical-builder version. Prices and SOL flow derive only from exact route vault deltas. The next isolated enhancement will extract canonical user accounts from each decoded swap instruction; no signer fallback is used."
+}

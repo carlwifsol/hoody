@@ -1,0 +1,6 @@
+{
+  "name": "Hoody Trading Bot Cockpit",
+  "description": "Autonomous Solana trading engine, ML candidate outcome ranker, real-time telemetry cockpit, risk manager, and milestone intelligence roadmap.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

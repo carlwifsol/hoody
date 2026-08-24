@@ -229,6 +229,7 @@ class SolanaNetworkStream:
 
         self.migrations: Dict[str, Dict[str, Any]] = {}
         self.trackers: Dict[str, PostGraduationTracker] = {}
+        self.momentum_registry: Dict[str, Any] = {}
 
         self.seen_signatures: Set[str] = set()
         self.seen_swap_signatures: Set[str] = set()

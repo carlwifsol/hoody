@@ -1,0 +1,206 @@
+{
+  "input_file": "storage\\candidate_outcomes.csv",
+  "target": "hit_200x_300s",
+  "features": [
+    "n_buys_30s",
+    "n_distinct_wallets_30s",
+    "entry_market_cap_usd",
+    "buy_sol_total_30s",
+    "buy_sol_median_30s",
+    "wallet_to_buy_ratio_30s",
+    "capital_density_sol",
+    "acceleration_ratio"
+  ],
+  "total_labeled_rows": 961,
+  "train_rows": 672,
+  "holdout_rows": 289,
+  "train_start_timestamp": 1786481011.879646,
+  "train_end_timestamp": 1786555361.6476436,
+  "holdout_start_timestamp": 1786555361.9054506,
+  "holdout_end_timestamp": 1786685549.5563395,
+  "train_2x_hit_rate_pct": 8.78,
+  "holdout_universe_2x_hit_rate_pct": 12.8,
+  "holdout_roc_auc": 0.6892,
+  "holdout_average_precision": 0.3099,
+  "feature_importances": [
+    {
+      "feature": "entry_market_cap_usd",
+      "importance": 0.198284
+    },
+    {
+      "feature": "n_buys_30s",
+      "importance": 0.141614
+    },
+    {
+      "feature": "buy_sol_total_30s",
+      "importance": 0.136338
+    },
+    {
+      "feature": "n_distinct_wallets_30s",
+      "importance": 0.135245
+    },
+    {
+      "feature": "capital_density_sol",
+      "importance": 0.133584
+    },
+    {
+      "feature": "buy_sol_median_30s",
+      "importance": 0.1148
+    },
+    {
+      "feature": "wallet_to_buy_ratio_30s",
+      "importance": 0.106483
+    },
+    {
+      "feature": "acceleration_ratio",
+      "importance": 0.033653
+    }
+  ],
+  "holdout_ranked_cohorts": [
+    {
+      "top_fraction_pct": 5.0,
+      "n": 15,
+      "actual_2x_hit_rate_pct": 46.67,
+      "precision_at_threshold_pct": 46.67,
+      "mean_model_probability": 0.7543,
+      "median_model_probability": 0.7388,
+      "median_peak_multiple_300s": 1.5895,
+      "median_trough_multiple_300s": 0.124,
+      "hit_125x_300s_pct": 53.33,
+      "hit_150x_300s_pct": 53.33
+    },
+    {
+      "top_fraction_pct": 10.0,
+      "n": 29,
+      "actual_2x_hit_rate_pct": 41.38,
+      "precision_at_threshold_pct": 41.38,
+      "mean_model_probability": 0.6898,
+      "median_model_probability": 0.6683,
+      "median_peak_multiple_300s": 1.0279,
+      "median_trough_multiple_300s": 0.1455,
+      "hit_125x_300s_pct": 44.83,
+      "hit_150x_300s_pct": 44.83
+    },
+    {
+      "top_fraction_pct": 15.0,
+      "n": 44,
+      "actual_2x_hit_rate_pct": 34.09,
+      "precision_at_threshold_pct": 34.09,
+      "mean_model_probability": 0.641,
+      "median_model_probability": 0.6117,
+      "median_peak_multiple_300s": 1.0,
+      "median_trough_multiple_300s": 0.9336,
+      "hit_125x_300s_pct": 40.91,
+      "hit_150x_300s_pct": 38.64
+    },
+    {
+      "top_fraction_pct": 20.0,
+      "n": 58,
+      "actual_2x_hit_rate_pct": 25.86,
+      "precision_at_threshold_pct": 25.86,
+      "mean_model_probability": 0.6038,
+      "median_model_probability": 0.5858,
+      "median_peak_multiple_300s": 1.0,
+      "median_trough_multiple_300s": 1.0,
+      "hit_125x_300s_pct": 32.76,
+      "hit_150x_300s_pct": 29.31
+    },
+    {
+      "top_fraction_pct": 30.0,
+      "n": 87,
+      "actual_2x_hit_rate_pct": 24.14,
+      "precision_at_threshold_pct": 24.14,
+      "mean_model_probability": 0.5469,
+      "median_model_probability": 0.5057,
+      "median_peak_multiple_300s": 1.0,
+      "median_trough_multiple_300s": 1.0,
+      "hit_125x_300s_pct": 29.89,
+      "hit_150x_300s_pct": 26.44
+    }
+  ],
+  "top_decile_empirical_feature_ranges": {
+    "n_buys_30s": {
+      "min": 12.0,
+      "p10": 16.0,
+      "p25": 20.0,
+      "median": 26.0,
+      "p75": 31.0,
+      "p90": 34.4,
+      "max": 54.0
+    },
+    "n_distinct_wallets_30s": {
+      "min": 13.0,
+      "p10": 15.8,
+      "p25": 22.0,
+      "median": 28.0,
+      "p75": 33.0,
+      "p90": 37.6,
+      "max": 55.0
+    },
+    "entry_market_cap_usd": {
+      "min": 7683.0,
+      "p10": 37527.8,
+      "p25": 44330.0,
+      "median": 354192.0,
+      "p75": 2303304.0,
+      "p90": 4003533.6,
+      "max": 16651988.0
+    },
+    "buy_sol_total_30s": {
+      "min": 5.22855181,
+      "p10": 7.55810097,
+      "p25": 71.41894869,
+      "median": 265.17531167,
+      "p75": 642.65656538,
+      "p90": 879.41385135,
+      "max": 1968.2308367
+    },
+    "buy_sol_median_30s": {
+      "min": 0.00226836,
+      "p10": 0.0023208,
+      "p25": 0.00286028,
+      "median": 0.03213863,
+      "p75": 0.05949184,
+      "p90": 0.12129662,
+      "max": 0.20257908
+    },
+    "wallet_to_buy_ratio_30s": {
+      "min": 0.88235294,
+      "p10": 0.9555,
+      "p25": 0.97058824,
+      "median": 1.02564103,
+      "p75": 1.1,
+      "p90": 1.24266667,
+      "max": 1.44
+    },
+    "capital_density_sol": {
+      "min": 0.23664203,
+      "p10": 0.29205847,
+      "p25": 1.81211517,
+      "median": 9.05971997,
+      "p75": 20.85240752,
+      "p90": 51.78897216,
+      "max": 59.64335869
+    },
+    "acceleration_ratio": {
+      "min": 0.0,
+      "p10": 0.0,
+      "p25": 0.0,
+      "median": 0.0,
+      "p75": 0.00029546,
+      "p90": 0.02311301,
+      "max": 0.26215507
+    }
+  },
+  "current_high_participation_rule": {
+    "criteria": "n_buys_30s >= 11 AND n_distinct_wallets_30s >= 10 AND entry_market_cap_usd >= 5000",
+    "holdout_metrics": {
+      "n": 90,
+      "actual_2x_hit_rate_pct": 22.22,
+      "mean_model_probability": 0.503
+    },
+    "overlap_with_holdout_top_decile_count": 29,
+    "top_decile_overlap_pct": 100.0,
+    "high_participation_capture_pct": 32.22
+  }
+}

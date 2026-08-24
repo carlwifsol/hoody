@@ -1,0 +1,120 @@
+{
+    "GLOBAL_SETTINGS": {
+        "MOCK_SHADOW_MODE": true,
+        "READ_LIVE_WALLET_BALANCE": false,
+        "INITIAL_BALANCE_SOL": 10.0,
+        "INITIAL_POSITION_SIZE_SOL": 0.025,
+        "MAX_OPEN_POSITIONS": 10,
+        "MAX_PRICE_IMPACT_PCT": 50.0,
+        "STREAM_POLL_INTERVAL_SECONDS": 2.0,
+        "MAX_CONCURRENT_ALPHA_TRADES": 5,
+        "SOL_PRICE_USD": 76.0
+    },
+    "ADMISSION_GATES": {
+        "hard_score_floor": 0,
+        "min_market_cap_usd": 1000.0,
+        "max_market_cap_usd": 1000000.0,
+        "max_same_block_snipers": 100,
+        "max_allowable_slippage": 1.0,
+        "max_creator_rugs_24h": 10,
+        "max_creator_initial_buy_pct": 100.0,
+        "min_initial_liquidity_depth": 0.0,
+        "min_buys": 10,
+        "min_unique_wallets_30s": 5,
+        "min_avg_buy_size_sol": 0.05,
+        "min_median_buy_sol": 0.05,
+        "max_unique_wallets_30s": 1000,
+        "min_capital_density_sol": 0.2,
+        "max_wallet_to_buy_ratio_30s": 50.0,
+        "enable_cabal_detection": false,
+        "enable_flow_toxicity_check": false
+    },
+    "TELEMETRY_FILTERS": {
+        "apply_telemetry_filters": true,
+        "min_terminal_vol": 0.0,
+        "min_reserves": 0.0,
+        "max_reserves": 1000.0,
+        "require_pump_mint": true,
+        "filter_mayhem_mode": true,
+        "filter_price_dumps": false,
+        "max_allowable_dump_pct": 1.0,
+        "require_positive_acceleration": false
+    },
+    "EDGE_SELECTION": {
+        "outlier_quantile": 0.0,
+        "min_outlier_score": 0.4,
+        "min_persistence_windows": 1,
+        "min_acceleration_ratio": 0.0,
+        "min_buy_sol_total_30s": 2.0,
+        "max_wallet_to_buy_ratio_30s": 50.0,
+        "min_wallet_dispersion": 0.0,
+        "min_realized_return_pct": 0.0,
+        "min_positive_ev_ratio": 0.0,
+        "hold_window_seconds": 180,
+        "benchmark_window_seconds": 30
+    },
+    "RISK_MANAGEMENT": {
+        "FAILURE_MODE_TRACKING_ENABLED": true,
+        "METRICS_RETENTION_HOURS": 24,
+        "stop_loss_pct": 0.25,
+        "trailing_stop_activation_rung": 0,
+        "grace_period_seconds": 20.0,
+        "max_hold_seconds": 300.0,
+        "stale_min_multiple": 1.2,
+        "trailing_d_base": 0.4,
+        "trailing_d_terminal": 0.2,
+        "trailing_delta_decay": 0.8,
+        "tp_ladder_matrix": {
+            "500": [
+                {
+                    "target": 2.0,
+                    "size": 0.5
+                },
+                {
+                    "target": 5.0,
+                    "size": 0.3
+                }
+            ],
+            "600": [
+                {
+                    "target": 2.0,
+                    "size": 0.5
+                },
+                {
+                    "target": 5.0,
+                    "size": 0.3
+                }
+            ],
+            "700": [
+                {
+                    "target": 2.0,
+                    "size": 0.5
+                },
+                {
+                    "target": 5.0,
+                    "size": 0.3
+                }
+            ],
+            "800": [
+                {
+                    "target": 2.0,
+                    "size": 0.5
+                },
+                {
+                    "target": 5.0,
+                    "size": 0.3
+                }
+            ],
+            "900": [
+                {
+                    "target": 2.0,
+                    "size": 0.5
+                },
+                {
+                    "target": 5.0,
+                    "size": 0.3
+                }
+            ]
+        }
+    }
+}

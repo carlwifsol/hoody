@@ -18,35 +18,124 @@ logging.basicConfig(
 )
 
 
+# --- ADD TO: swarm_worker.py (Inside SwarmWorkerAgent class) ---
+from datetime import datetime, timezone
+
 class SwarmWorkerAgent:
-    def __init__(
-        self,
-        worker_id: str,
-        threshold_offset: float = 0.0,
-    ) -> None:
+    def __init__(self, worker_id: str, threshold_offset: float = 0.0) -> None:
         self.worker_id = worker_id
         self.base_threshold_offset = threshold_offset
         self.dynamic_threshold_offset = threshold_offset
         self.ledger_path = "ml_execution_ledger.jsonl"
         self.config_path = "config.json"
-
-        self.max_concurrent_trades = (
-            self._load_max_concurrent_trades()
-        )
-
+        
+        self.max_concurrent_trades = self._load_max_concurrent_trades()
         self.active_trades: Dict[str, float] = {}
+        
+        # --- NEW: STRATEGY SUPERVISOR SCORECARD ---
+        self.strategy_scorecard = {
+            "Fibonacci": {"evals": 0, "eligible": 0, "wins": 0, "losses": 0, "net_pnl": 0.0, "rejections": {}},
+            "AdaptiveGrid": {"evals": 0, "eligible": 0, "wins": 0, "losses": 0, "net_pnl": 0.0, "rejections": {}},
+            "VolatilityBreakout": {"evals": 0, "eligible": 0, "wins": 0, "losses": 0, "net_pnl": 0.0, "rejections": {}}
+        }
+        self.min_adaptation_sample = 50
+        # ------------------------------------------
 
-        self.ml_engine = LiveMLDecisionEngine(
-            config_path=self.config_path
-        )
+        self.ml_engine = LiveMLDecisionEngine(config_path=self.config_path)
+        logging.info("🤖 Agent [%s] Initialized...", self.worker_id)
 
-        logging.info(
-            "🤖 Agent [%s] Initialized | Offset: %+.2f | "
-            "Concurrent Alpha Slots: %d",
-            self.worker_id,
-            self.base_threshold_offset,
-            self.max_concurrent_trades,
-        )
+    def evaluate_strategies(self, telemetry: Dict[str, Any]) -> str:
+        """Evaluates multiple strategies and generates runtime text feedback."""
+        mint = telemetry.get("mint", "UNKNOWN")
+        run_id = f"run_{int(time.time()*1000)}_{mint[:6]}"
+        timestamp = datetime.now(timezone.utc).isoformat()
+
+        # 1. Fibonacci Pullback
+        self.strategy_scorecard["Fibonacci"]["evals"] += 1
+        fib_status, fib_code = "DATA_INSUFFICIENT", "MISSING_CAUSAL_PIVOTS"
+        fib_reason = "Missing causal OHLCV series and high/low pivots to measure impulse."
+        self.strategy_scorecard["Fibonacci"]["rejections"][fib_code] = self.strategy_scorecard["Fibonacci"]["rejections"].get(fib_code, 0) + 1
+
+        # 2. Adaptive Grid
+        self.strategy_scorecard["AdaptiveGrid"]["evals"] += 1
+        grid_status, grid_code = "INACTIVE", "INSUFFICIENT_HISTORY_FRESH_GRADUATION"
+        grid_reason = "Fresh graduation lacks multi-candle history to confirm ranging bounds."
+        self.strategy_scorecard["AdaptiveGrid"]["rejections"][grid_code] = self.strategy_scorecard["AdaptiveGrid"]["rejections"].get(grid_code, 0) + 1
+
+        # 3. Volatility Breakout
+        self.strategy_scorecard["VolatilityBreakout"]["evals"] += 1
+        brk_status, brk_code = "DATA_INSUFFICIENT", "MISSING_ATR_AND_CONSOLIDATION"
+        brk_reason = "Missing volatility (ATR) metrics and confirmed consolidation bands."
+        self.strategy_scorecard["VolatilityBreakout"]["rejections"][brk_code] = self.strategy_scorecard["VolatilityBreakout"]["rejections"].get(brk_code, 0) + 1
+
+        # Write structured JSONL Event
+        event_payload = {
+            "run_id": run_id, "timestamp_utc": timestamp, "mint": mint, "mode": "SHADOW_ONLY",
+            "strategies": {
+                "Fibonacci": {"status": fib_status, "reason_code": fib_code, "missing_data": ["ohlcv", "pivots"]},
+                "AdaptiveGrid": {"status": grid_status, "reason_code": grid_code, "missing_data": ["ohlcv", "history"]},
+                "VolatilityBreakout": {"status": brk_status, "reason_code": brk_code, "missing_data": ["atr", "consolidation_bounds"]}
+            }
+        }
+        with open("strategy_evaluations.jsonl", "a") as f:
+            f.write(json.dumps(event_payload) + "\n")
+
+        # Generate Verifiable Text Report
+        fib_score = self.strategy_scorecard["Fibonacci"]
+        grid_score = self.strategy_scorecard["AdaptiveGrid"]
+        brk_score = self.strategy_scorecard["VolatilityBreakout"]
+
+        report = f"""
+================================================================================
+STRATEGY SUPERVISOR REPORT
+================================================================================
+RUN ID            : {run_id}
+UTC TIMESTAMP     : {timestamp}
+TOKEN / MINT      : {mint}
+DATA SOURCE       : solana_stream (32-second observation window)
+STRATEGIES        : Fib, Grid, Breakout
+DATA QUALITY      : INCOMPLETE (Missing: open, high, low, close, pivots, ATR)
+MARKET REGIME     : UNKNOWN_FRESH_LAUNCH
+
+[1] FIBONACCI PULLBACK
+Status            : {fib_status}
+Reason Code       : {fib_code}
+Reason Text       : {fib_reason}
+Calculations      : {{}}
+Action            : NO_EXECUTION (SHADOW_ONLY)
+
+[2] ADAPTIVE GRID
+Status            : {grid_status}
+Reason Code       : {grid_code}
+Reason Text       : {grid_reason}
+Calculations      : {{}}
+Action            : NO_EXECUTION (SHADOW_ONLY)
+
+[3] VOLATILITY BREAKOUT
+Status            : {brk_status}
+Reason Code       : {brk_code}
+Reason Text       : {brk_reason}
+Calculations      : {{}}
+Action            : NO_EXECUTION (SHADOW_ONLY)
+
+[ACTIVE STRATEGY RANKING & SCORECARD]
+Fibonacci Pullback   -> Evals: {fib_score['evals']} | Eligible: {fib_score['eligible']} | Net PnL: {fib_score['net_pnl']:.2f} | Expectancy: INSUFFICIENT_EVIDENCE
+Adaptive Grid        -> Evals: {grid_score['evals']} | Eligible: {grid_score['eligible']} | Net PnL: {grid_score['net_pnl']:.2f} | Expectancy: INSUFFICIENT_EVIDENCE
+Volatility Breakout  -> Evals: {brk_score['evals']} | Eligible: {brk_score['eligible']} | Net PnL: {brk_score['net_pnl']:.2f} | Expectancy: INSUFFICIENT_EVIDENCE
+
+[LEARNING & ADAPTATION DECISION]
+Decision          : UNDER_TEST
+Parameter Changes : None
+Old/New Values    : N/A
+Evidence Window   : Minimum sample size not met (0/{self.min_adaptation_sample}).
+Warnings/Errors   : Live telemetry lacks structured historical candles for advanced strategies.
+Next Evaluation   : Awaiting next market event from solana_stream.
+================================================================================
+"""
+        with open("strategy_reports.log", "a") as f:
+            f.write(report.strip() + "\n\n")
+
+        return report.strip()
 
     def _load_max_concurrent_trades(self) -> int:
         default_capacity = 5
