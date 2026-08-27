@@ -1,4 +1,4 @@
-﻿# Python virtual environments
+# Python virtual environments
 venv/
 .venv/
 __pycache__/
@@ -32,3 +32,11 @@ src/research/*.csv
 src/research/*.pkl
 src/research/*_metadata.json
 src/research/*_report.json
+
+# Node dependencies and build outputs
+node_modules/
+dist/
+*.json
+
+# Local environment overrides
+.env.local

@@ -1,9 +1,0 @@
-{
-  "SHADOW_MODE": true,
-  "ENABLE_LIVE_ORDERS": false,
-  "AGENT_SCORING": {
-    "default_threshold": 0.6,
-    "required_multiple": 2.0,
-    "allow_live_orders": false
-  }
-}

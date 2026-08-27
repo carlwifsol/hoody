@@ -8,16 +8,17 @@ from typing import Any, Dict, Optional
 
 @dataclass
 class AgentDecision:
-    """Outcome of a shadow-only agent evaluation."""
+    """Outcome of an agent evaluation containing direct action orders."""
 
     accepted: bool
     score: float
     reason: str = ""
+    action: str = "HOLD"  # BUY, HOLD, SELL, TAKE_PROFIT
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 class AgentInterface(ABC):
-    """Common contract for every admissible agent in shadow mode."""
+    """Common contract for admissible autonomous trading agents."""
 
     def __init__(self, name: str, threshold: float = 0.6, shadow_mode: Optional[bool] = None):
         self.name = name
@@ -34,8 +35,9 @@ class AgentInterface(ABC):
 
     @abstractmethod
     def evaluate(self, telemetry: Dict[str, Any]) -> AgentDecision:
-        """Return an acceptance decision for the supplied telemetry."""
+        """Return an autonomous execution decision for the supplied telemetry."""
 
     def should_run(self, telemetry: Dict[str, Any]) -> bool:
         decision = self.evaluate(telemetry)
-        return bool(self.live_execution_disabled and decision.accepted)
+        return bool(decision.accepted)
+

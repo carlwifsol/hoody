@@ -1,0 +1,34 @@
+# Python virtual environments
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local secrets/configuration
+.env
+.env.*
+!.env.example
+
+# Runtime databases, logs, caches
+storage/*.db
+storage/*.db-*
+*.log
+*.sqlite
+*.sqlite3
+
+# Temporary / generated artifacts
+.tmp.driveupload/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+
+# Generated research artifacts
+src/research/*.csv
+src/research/*.pkl
+src/research/*_metadata.json
+src/research/*_report.json

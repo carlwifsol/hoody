@@ -26,10 +26,27 @@ except ImportError:
         logger = logging.getLogger("orchestrator.curve_sniper")
     logger.warning("order_flow_toxicity not available — flow toxicity check disabled")
 
-import dotenv
-import requests
-
-dotenv.load_dotenv()
+try:
+    import dotenv
+    dotenv.load_dotenv()
+except ImportError:
+    def _fallback_load_dotenv(dotenv_path=".env"):
+        if os.path.exists(dotenv_path):
+            try:
+                with open(dotenv_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        k = k.strip()
+                        v = v.strip().strip('"').strip("'")
+                        if k and k not in os.environ:
+                            os.environ[k] = v
+            except Exception:
+                pass
+    _fallback_load_dotenv()
+    _fallback_load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".env"))
 
 try:
     from solders.keypair import Keypair

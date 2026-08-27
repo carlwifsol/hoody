@@ -299,23 +299,23 @@ class MainEngine:
         top_3_concentration: float,
         d2p_dt2: float,
         telemetry: Optional[Dict[str, Any]] = None,
-        alpha_approved: bool = False
+        alpha_approved: bool = False,
+        agent_action: str = "BUY",
+        strategy_source: str = "COMBINED_CONSENSUS"
     ) -> Dict[str, Any]:
         """
-        Alpha-final-authority entry path.
+        Autonomous Multi-Agent & Alpha Execution Entry Path.
 
-        Alpha is the sole token selector. This method preserves only
-        operational constraints required to open and track a position:
-        position capacity, available SOL, duplicate-position prevention,
-        and execution success.
+        Executes BUY orders dispatched directly by Carl, Fred, Greg, or Alpha.
+        Enforces operational balance, capacity, and position constraints.
         """
         telemetry_payload = dict(telemetry or {})
         telemetry_payload["mint"] = token_mint
 
-        if not alpha_approved:
+        if not alpha_approved and agent_action != "BUY":
             return {
-                "status": "ML_FINAL_AUTHORITY_REQUIRED",
-                "reason": "Entry request was not approved by Alpha."
+                "status": "AGENT_SIGNAL_HOLD",
+                "reason": f"Agent signal action is {agent_action}, not BUY."
             }
 
         # Operational constraint 1: position capacity.
@@ -348,9 +348,6 @@ class MainEngine:
                 "reason": "Mint already has an active position."
             }
 
-        # Alpha-selected execution state. No adaptive, admission, edge,
-        # positive-EV, score, density, buy-count, wallet-count, or
-        # deterministic outlier veto is evaluated here.
         sol_volume = float(telemetry_payload.get("buy_sol_total_30s", 0.0))
         virt_sol = float(telemetry_payload.get("virtual_sol_reserves", 30.0))
         x_reserves = max(
@@ -363,9 +360,10 @@ class MainEngine:
         assigned_tier = self._derive_dynamic_tier(telemetry_payload)
 
         logger.info(
-            f"🤖 [ALPHA_FINAL_AUTHORITY] Mint: {token_mint[:12]}... | "
-            f"Opening directly after Alpha approval | Tier: {assigned_tier}"
+            f"🎯 [AGENT_ORDER_DISPATCH] Mint: {token_mint[:12]}... | "
+            f"Strategy: {strategy_source} | Action: {agent_action} | Tier: {assigned_tier}"
         )
+
 
         buy_result: ExecutionResult = self.sniper.execute_offensive_routing(
             token_mint=token_mint,

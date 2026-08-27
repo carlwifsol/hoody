@@ -5,6 +5,7 @@ from typing import Dict, Iterable, List
 from src.agents.agent_interface import AgentInterface
 from src.agents.fib_agent import FibAgent
 from src.agents.grid_agent import GridAgent
+from src.agents.combined_agent import CombinedAgent
 
 
 class AgentRegistry:
@@ -33,4 +34,5 @@ def build_default_registry() -> AgentRegistry:
     registry = AgentRegistry()
     registry.register(FibAgent())
     registry.register(GridAgent())
+    registry.register(CombinedAgent())
     return registry

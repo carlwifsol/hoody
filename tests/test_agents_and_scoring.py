@@ -4,13 +4,14 @@ from src.adapters.ticks_to_ohlcv import ticks_to_ohlcv
 from src.agents.agent_registry import build_default_registry
 from src.agents.fib_agent import FibAgent
 from src.agents.grid_agent import GridAgent
+from src.agents.combined_agent import CombinedAgent
 from src.scoring.base_scoring import BaseScoringModel
 
 
 def test_agent_registry_includes_shadow_only_agents():
     registry = build_default_registry()
     names = {agent.name for agent in registry.list_agents()}
-    assert {"fib_agent", "grid_agent"}.issubset(names)
+    assert {"fib_agent", "grid_agent", "combined_agent"}.issubset(names)
 
 
 def test_agent_interface_shadow_mode_defaults_to_safe_mode():
@@ -43,3 +44,23 @@ def test_grid_agent_and_ohlcv_aggregation_work_without_network():
     assert len(data) == 2
     assert data[0]["open"] == 100.0
     assert data[1]["close"] == 108.0
+
+
+def test_combined_agent_carl_consensus_evaluation():
+    carl = CombinedAgent(threshold=0.60, strict_threshold=0.80, shadow_mode=True)
+    decision = carl.evaluate({
+        "candidate_model_probability": 0.88,
+        "fib_alignment": 0.85,
+        "volatility": 0.75,
+        "trend_strength": 0.80,
+        "n_buys_30s": 14,
+        "capital_density_sol": 2.1,
+        "wallet_dispersion": 0.55,
+    })
+    assert carl.shadow_mode is True
+    assert carl.live_execution_disabled is True
+    assert decision.accepted is True
+    assert decision.score >= 0.60
+    assert decision.metadata["alias"] == "Carl"
+    assert decision.metadata["high_conviction"] is True
+

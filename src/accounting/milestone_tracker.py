@@ -11,9 +11,60 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from PyQt6.QtCore import QPoint, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QMouseEvent, QScreen
-from PyQt6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+try:
+    from PyQt6.QtCore import QPoint, QTimer, Qt, pyqtSignal, pyqtSlot, QObject
+    from PyQt6.QtGui import QMouseEvent, QScreen
+    from PyQt6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+    HAS_PYQT6 = True
+except ImportError:
+    HAS_PYQT6 = False
+    class QWidget:  # type: ignore
+        def __init__(self, *args, **kwargs): pass
+        def show(self): pass
+        def hide(self): pass
+        def close(self): pass
+        def resize(self, *args): pass
+        def move(self, *args): pass
+        def setStyleSheet(self, *args): pass
+        def setAttribute(self, *args): pass
+        def setWindowFlags(self, *args): pass
+    class QObject:  # type: ignore
+        def __init__(self, *args, **kwargs): pass
+    class pyqtSignal:  # type: ignore
+        def __init__(self, *args, **kwargs): pass
+        def emit(self, *args, **kwargs): pass
+        def connect(self, *args, **kwargs): pass
+    def pyqtSlot(*args, **kwargs):  # type: ignore
+        return lambda fn: fn
+    class Qt:  # type: ignore
+        class WindowType:
+            WindowStaysOnTopHint = 0
+            FramelessWindowHint = 0
+            Tool = 0
+        class WidgetAttribute:
+            WA_ShowWithoutActivating = 0
+            WA_TranslucentBackground = 0
+    class QApplication:  # type: ignore
+        @staticmethod
+        def primaryScreen(): return None
+    class QLabel:  # type: ignore
+        def __init__(self, *args, **kwargs): pass
+        def setStyleSheet(self, *args): pass
+        def setWordWrap(self, *args): pass
+    class QVBoxLayout:  # type: ignore
+        def __init__(self, *args, **kwargs): pass
+        def addWidget(self, *args): pass
+        def setContentsMargins(self, *args): pass
+        def setSpacing(self, *args): pass
+    class QTimer:  # type: ignore
+        @staticmethod
+        def singleShot(*args): pass
+    class QPoint:  # type: ignore
+        def __init__(self, *args): pass
+    class QMouseEvent:  # type: ignore
+        pass
+    class QScreen:  # type: ignore
+        pass
 
 
 logger = logging.getLogger("accounting.milestone_tracker")

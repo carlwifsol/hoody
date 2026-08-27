@@ -1,0 +1,43 @@
+# Locked 4-Feature Fresh-Cohort Result — 733 Candidates
+
+Date: 2026-08-15
+Experiment status: Frozen measurement checkpoint
+
+## Locked internal-agent artifact
+- Artifact: `research/internal_agent_locked_4f.pkl`
+- Selection threshold: `0.56104646`
+- Decision point: 32-second candidate snapshot
+- Label: `hit_200x_300s`
+
+## Fresh post-lock-test cohort
+- Fresh eligible universe: 733 candidates
+- Baseline 2x/300s: 37/733 = 5.05%
+
+## Selection results
+| Cohort | 2x outcomes | Selected N | 2x/300s rate |
+|---|---:|---:|---:|
+| Locked four-feature internal agent | 10 | 39 | 25.64% |
+| Frozen eight-feature model, p >= 0.60 | 14 | 81 | 17.28% |
+| Full fresh universe | 37 | 733 | 5.05% |
+| Internal-agent-only | 3 | 10 | 30.00% |
+| Both models | 7 | 29 | 24.14% |
+| Frozen-model-only | 7 | 52 | 13.46% |
+| Union | 17 | 91 | 18.68% |
+
+## Current conclusion
+The locked four-feature internal agent is a promising 32-second upside-selection signal:
+- Internal-agent 2x rate exceeded the frozen model by 8.36 percentage points.
+- Internal-agent 2x rate exceeded the full fresh universe by 20.59 percentage points.
+- Internal-agent-only candidates produced 3/10 2x outcomes, demonstrating independent upside concentration.
+
+This is not yet proof of net executable profitability.
+The result is a forward-label selection measurement, not a realized post-fee,
+post-slippage, post-priority-cost profitability result.
+
+## Frozen experiment contract
+- Do not retrain `research/internal_agent_locked_4f.pkl`.
+- Do not change threshold `0.56104646`.
+- Do not change live entry selection.
+- Continue collecting genuinely out-of-sample labeled observations.
+- Verify whether `hit_200x_300s` corresponds to canonical, executable
+  net outcomes after entry/exit costs before any deployment decision.

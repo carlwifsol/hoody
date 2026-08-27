@@ -332,10 +332,12 @@ class GraphicalLiveStudio(QMainWindow):
         self.chart_glass = GlassPanel(border_color=WHITE_BORDER)
         chart_layout = QVBoxLayout(self.chart_glass)
         chart_layout.setContentsMargins(10, 10, 10, 10)
-        self.figure = Figure(figsize=(10, 5), dpi=100, facecolor='#00000000')
+        self.figure = Figure(figsize=(10, 4), dpi=100, facecolor='#00000000')
         self.canvas = FigureCanvas(self.figure)
         chart_layout.addWidget(self.canvas)
         left_col.addWidget(self.chart_glass, stretch=1)
+
+        self._build_strategy_proof_hud(left_col)
 
         right_col = QVBoxLayout()
         right_col.setSpacing(14)
@@ -445,6 +447,217 @@ class GraphicalLiveStudio(QMainWindow):
         self.ax_cs.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:.0f}%"))
         self.ax_cs.grid(color="#182238", linestyle="--", linewidth=0.5)
         self.cs_canvas.draw()
+
+    def _build_strategy_proof_hud(self, layout: QVBoxLayout):
+        self.strategy_hud_glass = GlassPanel(border_color=WHITE_BORDER)
+        hud_box = QVBoxLayout(self.strategy_hud_glass)
+        hud_box.setContentsMargins(10, 8, 10, 8)
+        hud_box.setSpacing(6)
+        
+        hud_box.addWidget(LaserHeader(">> STRATEGY PROOF HUD [AUTONOMOUS ENSEMBLE]", CYAN_MAIN))
+        
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(10)
+        
+        self.agent_cards = {}
+        
+        # 1. Fibonacci Agent (Fred)
+        self.agent_cards["fib"] = self._build_agent_card(
+            title="FIBONACCI",
+            accent_color=CYAN_MAIN,
+            default_looking="0.618 golden pocket retracements...",
+            default_source="solana_stream -> fib_agent"
+        )
+        cards_row.addWidget(self.agent_cards["fib"]["container"], stretch=1)
+        
+        # 2. Grid Agent (Greg)
+        self.agent_cards["grid"] = self._build_agent_card(
+            title="GRID",
+            accent_color=MINT_GREEN,
+            default_looking="Geometric channel & volatility breakout...",
+            default_source="solana_stream -> grid_agent"
+        )
+        cards_row.addWidget(self.agent_cards["grid"]["container"], stretch=1)
+        
+        # 3. Combined Agent (Carl)
+        self.agent_cards["carl"] = self._build_agent_card(
+            title="COMBINED",
+            accent_color=ORANGE_ACCENT,
+            default_looking="Multi-agent voting ensemble & ML alpha...",
+            default_source="solana_stream -> combined_agent"
+        )
+        cards_row.addWidget(self.agent_cards["carl"]["container"], stretch=1)
+        
+        hud_box.addLayout(cards_row)
+        layout.addWidget(self.strategy_hud_glass, stretch=2)
+
+    def _build_agent_card(self, title: str, accent_color: str, default_looking: str, default_source: str) -> Dict[str, Any]:
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
+                background-color: rgba(6, 10, 18, 0.85);
+                border: 1px solid {accent_color};
+                border-radius: 6px;
+            }}
+            QLabel {{
+                border: none;
+                background: transparent;
+                font-family: 'Consolas', monospace;
+            }}
+        """)
+        
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(8, 6, 8, 6)
+        card_layout.setSpacing(4)
+        
+        # Header Row (Title + Event Pill)
+        header_row = QHBoxLayout()
+        lbl_title = QLabel(title)
+        lbl_title.setStyleSheet(f"color: {accent_color}; font-weight: bold; font-size: 11px;")
+        
+        lbl_event = QLabel("EVENT: SCAN")
+        lbl_event.setStyleSheet(f"""
+            color: {YELLOW_CAUTION};
+            background-color: rgba(255, 230, 0, 0.15);
+            border: 1px solid {YELLOW_CAUTION};
+            border-radius: 3px;
+            padding: 2px 6px;
+            font-size: 9px;
+            font-weight: bold;
+        """)
+        header_row.addWidget(lbl_title)
+        header_row.addStretch()
+        header_row.addWidget(lbl_event)
+        card_layout.addLayout(header_row)
+        
+        # Avatar Badge Box
+        avatar_box = QLabel()
+        avatar_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        avatar_box.setFixedHeight(38)
+        avatar_box.setStyleSheet(f"""
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 rgba(10,20,40,0.9), stop:1 rgba(5,10,20,0.9));
+            border: 1px dashed {accent_color};
+            border-radius: 4px;
+            color: {WHITE_BORDER};
+            font-size: 11px;
+            font-weight: bold;
+        """)
+        avatar_box.setText(f"🤖 [{title} AGENT]")
+        card_layout.addWidget(avatar_box)
+        
+        # Stats Block
+        lbl_status = QLabel("STATUS: <font color='#00ffaa'>LISTENING</font>")
+        lbl_status.setStyleSheet("font-size: 10px;")
+        
+        lbl_score = QLabel("SCORE: 0.00 | CONF: 0.000")
+        lbl_score.setStyleSheet("font-size: 10px; color: #b9c4d4;")
+        
+        lbl_gate = QLabel("GATE: <font color='#ffe600'>STANDBY</font>")
+        lbl_gate.setStyleSheet("font-size: 10px;")
+        
+        lbl_proof = QLabel("PROOF: ACTIVE / RECEPTIVE")
+        lbl_proof.setStyleSheet("font-size: 9px; color: #8899ac;")
+        
+        lbl_proof_text = QLabel("PROOF TEXT: Listening to live stream ticks...")
+        lbl_proof_text.setWordWrap(True)
+        lbl_proof_text.setStyleSheet("font-size: 9px; color: #ffffff;")
+        
+        lbl_looking = QLabel(f"LOOKING FOR: {default_looking}")
+        lbl_looking.setWordWrap(True)
+        lbl_looking.setStyleSheet("font-size: 9px; color: #7f95ac;")
+        
+        lbl_source = QLabel(f"SOURCE: {default_source}")
+        lbl_source.setStyleSheet("font-size: 9px; color: #5a738e;")
+        
+        lbl_reason = QLabel("REASON: Awaiting incoming candidate...")
+        lbl_reason.setWordWrap(True)
+        lbl_reason.setStyleSheet(f"font-size: 9px; color: {accent_color};")
+        
+        card_layout.addWidget(lbl_status)
+        card_layout.addWidget(lbl_score)
+        card_layout.addWidget(lbl_gate)
+        card_layout.addWidget(lbl_proof)
+        card_layout.addWidget(lbl_proof_text)
+        card_layout.addWidget(lbl_looking)
+        card_layout.addWidget(lbl_source)
+        card_layout.addWidget(lbl_reason)
+        card_layout.addStretch()
+        
+        return {
+            "container": card,
+            "title": lbl_title,
+            "event_pill": lbl_event,
+            "avatar": avatar_box,
+            "status": lbl_status,
+            "score": lbl_score,
+            "gate": lbl_gate,
+            "proof": lbl_proof,
+            "proof_text": lbl_proof_text,
+            "looking": lbl_looking,
+            "source": lbl_source,
+            "reason": lbl_reason,
+            "accent_color": accent_color,
+        }
+
+    def update_strategy_hud(self, strategy_data: Dict[str, Any]):
+        if not strategy_data or not hasattr(self, "agent_cards"):
+            return
+            
+        def _apply_card(card_key: str, data: Dict[str, Any]):
+            card = self.agent_cards.get(card_key)
+            if not card or not data:
+                return
+            
+            action = str(data.get("action", data.get("status", "HOLD"))).upper()
+            score_val = float(data.get("score", 0.0))
+            conf_val = float(data.get("confidence", score_val))
+            passed = bool(data.get("accepted", data.get("passed", action == "BUY")))
+            reason = str(data.get("reason", "Evaluating telemetry..."))
+            proof_txt = str(data.get("proof_text", reason))
+            mint = str(data.get("mint", "N/A"))
+            
+            # Event Pill Styling
+            if action == "BUY":
+                pill_bg = "rgba(0, 255, 170, 0.2)"
+                pill_color = MINT_GREEN
+                pill_border = MINT_GREEN
+            elif action in ("SELL", "TAKE_PROFIT"):
+                pill_bg = "rgba(255, 26, 64, 0.2)"
+                pill_color = RED_ERROR
+                pill_border = RED_ERROR
+            else:
+                pill_bg = "rgba(255, 230, 0, 0.15)"
+                pill_color = YELLOW_CAUTION
+                pill_border = YELLOW_CAUTION
+                
+            card["event_pill"].setText(f"EVENT: {action}")
+            card["event_pill"].setStyleSheet(f"""
+                color: {pill_color};
+                background-color: {pill_bg};
+                border: 1px solid {pill_border};
+                border-radius: 3px;
+                padding: 2px 6px;
+                font-size: 9px;
+                font-weight: bold;
+            """)
+            
+            card["status"].setText(f"STATUS: <font color='{pill_color}'>{action}</font>")
+            card["score"].setText(f"SCORE: {score_val:.2f} | CONF: {conf_val:.3f}")
+            
+            gate_text = "<font color='#00ffaa'>PASS</font>" if passed else "<font color='#ff1a40'>FAIL</font>" if action != "HOLD" else "<font color='#ffe600'>STANDBY</font>"
+            card["gate"].setText(f"GATE: {gate_text}")
+            card["proof"].setText(f"PROOF: {'PROVEN' if passed else 'EVALUATING'} / {'ACTIVE' if passed else 'FILTER'}")
+            card["proof_text"].setText(f"PROOF TEXT: {proof_txt}")
+            card["reason"].setText(f"REASON: {reason}")
+            if mint and mint != "N/A":
+                card["looking"].setText(f"TOKEN: {mint[:8]}... | MC: ${data.get('mc', 'N/A')}")
+        
+        if "fib" in strategy_data or "Fibonacci" in strategy_data:
+            _apply_card("fib", strategy_data.get("fib") or strategy_data.get("Fibonacci", {}))
+        if "grid" in strategy_data or "AdaptiveGrid" in strategy_data:
+            _apply_card("grid", strategy_data.get("grid") or strategy_data.get("AdaptiveGrid", {}))
+        if "carl" in strategy_data or "Combined" in strategy_data:
+            _apply_card("carl", strategy_data.get("carl") or strategy_data.get("Combined", {}))
 
     def _build_active_trades_box(self, layout: QVBoxLayout):
         self.trades_glass = GlassPanel(border_color=WHITE_BORDER)
@@ -770,6 +983,11 @@ class GraphicalLiveStudio(QMainWindow):
 
         if "processed_trades" in data:
             self.targ_hud_trades = float(data["processed_trades"])
+
+        if "strategy_hud" in data:
+            self.update_strategy_hud(data["strategy_hud"])
+        elif "strategies" in data:
+            self.update_strategy_hud(data["strategies"])
 
         if "message" in data:
             self.add_ledger_entry(data["message"], event_type=data.get("event_type", "INFO"), telemetry_meta=data)

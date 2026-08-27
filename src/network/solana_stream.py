@@ -20,10 +20,40 @@ import math
 import os
 import statistics
 import time
+import urllib.request
+import urllib.parse
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set
 
-import requests
-import websockets
+try:
+    import requests
+except ImportError:
+    class RequestsShim:
+        class HTTPError(Exception): pass
+        class Response:
+            def __init__(self, status_code: int, content: bytes):
+                self.status_code = status_code
+                self.content = content
+                self.text = content.decode('utf-8', errors='ignore')
+            def json(self): return json.loads(self.text)
+            def raise_for_status(self):
+                if self.status_code >= 400: raise RequestsShim.HTTPError(f"HTTP {self.status_code}")
+        @staticmethod
+        def get(url: str, headers: Optional[dict] = None, timeout: float = 12):
+            req = urllib.request.Request(url, headers=headers or {})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return RequestsShim.Response(resp.status, resp.read())
+        @staticmethod
+        def post(url: str, json: Optional[dict] = None, headers: Optional[dict] = None, timeout: float = 12):
+            data = json.dumps(json).encode('utf-8') if json is not None else None
+            req = urllib.request.Request(url, data=data, headers=headers or {'Content-Type': 'application/json'})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return RequestsShim.Response(resp.status, resp.read())
+    requests = RequestsShim()  # type: ignore
+
+try:
+    import websockets
+except ImportError:
+    websockets = None  # type: ignore
 
 from src.research.candidate_observer import CandidateObserver
 

@@ -95,6 +95,19 @@ def notify_milestone(title: str, description: str, cumulative_pnl: float) -> Non
     send_telegram_msg_async(msg)
 
 
+def notify_agent_drawdown(agent_name: str, drawdown_pct: float, current_roi: float, peak_roi: float, timeframe: str = "24-hour") -> None:
+    """Formats and dispatches notifications when an agent experiences a 10%+ drawdown."""
+    msg = (
+        f"⚠️ <b>AGENT DRAWDOWN ALERT ({timeframe.upper()})</b>\n\n"
+        f"<b>Agent:</b> {agent_name}\n"
+        f"<b>Drawdown:</b> -{drawdown_pct:.2f}%\n"
+        f"<b>24h Peak ROI:</b> {peak_roi:+.2f}%\n"
+        f"<b>Current ROI:</b> {current_roi:+.2f}%\n"
+        f"<b>Status:</b> Safety Threshold Exceeded (≥10.0%)"
+    )
+    send_telegram_msg_async(msg)
+
+
 def notify_paper_trading_summary(total_portfolio_sol: float, liquid_sol: float, open_sol: float, pnl_sol: float, total_trades: int) -> None:
     """Formats and dispatches periodic paper trading session summaries."""
     pnl_emoji = "🟢" if pnl_sol >= 0 else "🔴"
