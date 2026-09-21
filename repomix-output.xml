@@ -1,0 +1,2850 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files and files not matching ignore patterns, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: main_bot.py, module_1_ingestion.py, module_2_window_aggregator.py, module_3_signal_engine.py, module_4_lifecycle_execution.py, max_strategy_review.json
+- Files matching these patterns are excluded: **/*.log, **/*.jsonl, **/*.csv
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+main_bot.py
+module_1_ingestion.py
+module_2_window_aggregator.py
+module_3_signal_engine.py
+module_4_lifecycle_execution.py
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="main_bot.py">
+"""
+========================================================================================
+                      HOODY AUTONOMOUS SOLANA TRADING BOT
+========================================================================================
+Architecture Pipeline (5-Agent Suite):
+  Module 1 (Ingestion)       --> Streams live Pump.fun token transactions via WebSocket.
+  Module 2 (Window Agg)      --> Tracks 30s sliding telemetry & evaluates Admission Gates.
+  Module 3 (5-Agent Suite)   --> Evaluates Fred (Fib), Greg (Grid), ML Alpha, Wally (Smart Money), & Max (Micro-Scalper).
+  Module 4 (Execution Guard) --> Manages positions, -25% Stop-Loss, 90s/300s TTLs, 250ms Latency & Slippage, Outlier Moonbags.
+  Module 5 (Cloud Telemetry) --> Pushes trade telemetry directly to Google Sheets & local ledger.
+  Web Bridge Server          --> Broadcasts real-time telemetry to React Cockpit (localhost:8765).
+========================================================================================
+"""
+
+import asyncio
+import json
+import logging
+import os
+import statistics
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Dict, Any, Optional, Set
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+try:
+    import websockets
+except ImportError:
+    websockets = None  # type: ignore
+
+from module_1_ingestion import (
+    PUBLIC_RPC_USER_AGENT,
+    PumpFunIngestionStreamer,
+    SupplementaryRpcPool,
+)
+from module_2_window_aggregator import SlidingWindowAggregator, WindowTelemetry
+from module_3_signal_engine import CombinedAgentCarl, MaxEvidenceGatedReviewLoop
+from module_4_lifecycle_execution import (
+    LifecycleExecutionGuard,
+    Position,
+    MAX_COMPETITION_TRADES,
+)
+from module_5_sheets_telemetry import GoogleSheetsTelemetryLogger
+
+BRIDGE_PORT = 8765
+VALIDATION_AGENT_ID = "agent-max"
+MICRO_SCALER_VALIDATION_LOG = Path("micro_scaler_validation.jsonl")
+JUPITER_SOL_MINT = "So11111111111111111111111111111111111111112"
+JUPITER_SOL_PRICE_URL = f"https://lite-api.jup.ag/price/v3?ids={JUPITER_SOL_MINT}"
+MIN_UNIQUE_HOLDERS = 50
+MIN_TOKEN_AGE_SECONDS = 0
+MAX_TOKEN_AGE_SECONDS = 60
+MIN_REAL_CURVE_SOL = 5.0
+FIRST_MINUTE_SECONDS = 60.0
+FIRST_MINUTE_RANKING_INTERVAL_SECONDS = 60.0
+MAX_FIRST_MINUTE_ENTRIES_PER_CYCLE = 3
+
+
+class HoodyMasterBot:
+    def __init__(
+        self,
+        ws_url: Optional[str] = None,
+        bridge_port: int = BRIDGE_PORT,
+        allocation_per_agent_sol: float = 1.0,
+        initial_balance_sol: float = 5.0,
+        base_position_size_sol: float = 0.05,
+        shadow_mode: bool = True
+    ):
+        banner = r"""
+  _    _  ____   ____  _____  __     __
+ | |  | |/ __ \ / __ \|  __ \ \ \   / /
+ | |__| | |  | | |  | | |  | | \ \_/ / 
+ |  __  | |  | | |  | | |  | |  \   /  
+ | |  | | |__| | |__| | |__| |   | |   
+ |_|  |_|\____/ \____/|_____/    |_|   
+          SOLANA TRADING ENGINE v1.0
+"""
+        print(f"\033[96m{banner}\033[0m")
+        self.shadow_mode = shadow_mode
+        self.bridge_port = bridge_port
+        self.ws_url = ws_url or (
+            os.getenv("HELIUS_WS_URL")
+            or os.getenv("SOLANA_WS_URL")
+            or "wss://api.mainnet-beta.solana.com"
+        )
+        self.connected_web_clients: Set[Any] = set()
+
+        # 1. Initialize Telemetry Logger (Module 5)
+        self.logger = GoogleSheetsTelemetryLogger()
+
+        # 2. Initialize Latency-Aware Execution Guard with Outlier Moonbag (Module 4)
+        self.execution_guard = LifecycleExecutionGuard(
+            allocation_per_agent_sol=allocation_per_agent_sol,
+            base_position_size_sol=0.05,
+            initial_balance_sol=initial_balance_sol,
+            shadow_mode=shadow_mode,
+            simulated_latency_ms=250,
+            simulated_priority_fee_sol=0.002,
+            on_lifecycle_event=self._handle_lifecycle_event
+        )
+
+        # 3. Initialize 5-Agent Signal Engine with Isolated Strategy Baselines (Module 3)
+        self.signal_engine = CombinedAgentCarl(consensus_threshold=0.60)
+
+        # 4. Initialize Sliding Window Aggregator (Module 2)
+        self.aggregator = SlidingWindowAggregator(
+            window_seconds=20.0,
+            min_buys=4,
+            min_wallets=3,
+            min_capital_density=0.4,
+            min_sells=1,
+            min_total_volume_sol=1.0,
+            max_market_cap_usd=50000.0,
+            on_candidate_qualified=self._handle_qualified_candidate
+        )
+
+        # 5. Initialize Live Ingestion Streamer (Module 1)
+        self.streamer = PumpFunIngestionStreamer(
+            ws_url=self.ws_url,
+            on_event_callback=self._handle_raw_event,
+            verbose_console=False
+        )
+        self.supplementary_rpc = SupplementaryRpcPool()
+
+        self.start_time = time.time()
+        self.last_dashboard_render = time.time()
+        self.total_candidates_qualified = 0
+        self.token_price_tracker: Dict[str, float] = {}
+        self._token_supply_by_mint: Dict[str, tuple[float, int]] = {}
+        self._token_supply_retry_at: Dict[str, float] = {}
+        self._token_supply_loading_mints: Set[str] = set()
+        self._sol_usd_price: Optional[float] = None
+        self._sol_usd_price_updated_at = 0.0
+        self._sol_usd_price_loading = False
+        self._verified_market_data_by_mint: Dict[str, Dict[str, Any]] = {}
+        self._pump_creation_by_mint: Dict[str, Dict[str, Any]] = {}
+        self._holder_snapshot_by_mint: Dict[str, Dict[str, Any]] = {}
+        self._holder_snapshot_retry_at: Dict[str, float] = {}
+        self._holder_snapshot_loading_mints: Set[str] = set()
+        self._micro_scaler_entries: Dict[str, Dict[str, Any]] = {}
+        self._micro_scaler_completed_outcomes: list[Dict[str, float]] = []
+        self._max_strategy_review = MaxEvidenceGatedReviewLoop()
+        self._micro_scaler_completed_outcomes = self._load_micro_scaler_outcomes()
+        self._first_minute_volume_by_mint: Dict[str, Dict[str, Any]] = {}
+        self._max_sampled_mints: Set[str] = set()
+        self._supplementary_metadata_cache_until: Dict[str, float] = {}
+        self._supplementary_metadata_polling_mints: Set[str] = set()
+        self._agent_balance_history: Dict[str, Dict[str, list]] = {
+            agent_id: {
+                "sol": [{"timestamp": int(self.start_time * 1000), "balance_sol": 1.0}],
+            }
+            for agent_id in self.execution_guard.portfolio.agent_portfolios
+        }
+
+    @staticmethod
+    def _append_micro_scaler_validation_event(event: Dict[str, Any]) -> None:
+        event["timestamp"] = time.time()
+        event["validation_mode"] = "MICRO_SCALER_MAX_ONLY_SHADOW"
+        with MICRO_SCALER_VALIDATION_LOG.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, sort_keys=True) + "\n")
+
+    @staticmethod
+    def _load_micro_scaler_outcomes() -> list[Dict[str, Any]]:
+        if not MICRO_SCALER_VALIDATION_LOG.exists():
+            return []
+        outcomes: list[Dict[str, Any]] = []
+        with MICRO_SCALER_VALIDATION_LOG.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if event.get("event") != "POSITION_CLOSED":
+                    continue
+                net_pnl_sol = event.get("net_pnl_sol")
+                if not isinstance(net_pnl_sol, (int, float)):
+                    continue
+                outcomes.append({
+                    "net_pnl_sol": float(net_pnl_sol),
+                    "max_favorable_excursion_pct": float(event.get("max_favorable_excursion_pct", 0.0)),
+                    "max_adverse_excursion_pct": float(event.get("max_adverse_excursion_pct", 0.0)),
+                    "tp1_hit": float(bool(event.get("tp1_hit"))),
+                    "tp2_hit": float(bool(event.get("tp2_hit"))),
+                    "policy_label": event.get("policy_label", "MAX_POLICY_V1"),
+                })
+        return outcomes
+
+    async def _load_token_supply(self, mint: str) -> None:
+        try:
+            result = await self.supplementary_rpc.get_token_supply(mint)
+            value = result.get("value", {}) if isinstance(result, dict) else {}
+            amount = int(value["amount"])
+            decimals = int(value["decimals"])
+            if amount <= 0 or decimals < 0:
+                raise ValueError("token supply is not positive")
+            self._token_supply_by_mint[mint] = (amount / (10 ** decimals), decimals)
+        except (ConnectionError, KeyError, TypeError, ValueError) as error:
+            self._token_supply_retry_at[mint] = time.monotonic() + 30.0
+            logging.getLogger(__name__).warning(
+                "Verified token supply unavailable for %s: %s",
+                mint[:8],
+                error,
+            )
+        finally:
+            self._token_supply_loading_mints.discard(mint)
+
+    async def _get_live_sol_usd_price(self) -> Optional[float]:
+        now = time.monotonic()
+        if (
+            self._sol_usd_price is not None
+            and now - self._sol_usd_price_updated_at < 30.0
+        ):
+            return self._sol_usd_price
+        if self._sol_usd_price_loading:
+            return None
+
+        self._sol_usd_price_loading = True
+        try:
+            price = await asyncio.to_thread(self._fetch_jupiter_sol_usd_price)
+            if price <= 0:
+                raise ValueError("Jupiter returned a non-positive SOL/USD price")
+            self._sol_usd_price = price
+            self._sol_usd_price_updated_at = time.monotonic()
+            return price
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            logging.getLogger(__name__).warning(
+                "Live SOL/USD price unavailable; skipping paper entry: %s",
+                error,
+            )
+            return None
+        finally:
+            self._sol_usd_price_loading = False
+
+    @staticmethod
+    def _fetch_jupiter_sol_usd_price() -> float:
+        request = urllib.request.Request(
+            JUPITER_SOL_PRICE_URL,
+            headers={"User-Agent": PUBLIC_RPC_USER_AGENT},
+        )
+        with urllib.request.urlopen(request, timeout=8.0) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        return float(payload[JUPITER_SOL_MINT]["usdPrice"])
+
+    def _helius_das_rpc_url(self) -> Optional[str]:
+        parsed = urllib.parse.urlparse(self.ws_url)
+        if not parsed.hostname or "helius" not in parsed.hostname.lower():
+            return None
+        scheme = "https" if parsed.scheme == "wss" else "http"
+        return urllib.parse.urlunparse(parsed._replace(scheme=scheme))
+
+    async def _load_holder_snapshot(self, mint: str) -> None:
+        endpoint = self._helius_das_rpc_url()
+        if endpoint is None:
+            self._holder_snapshot_retry_at[mint] = time.monotonic() + 60.0
+            logging.getLogger(__name__).warning(
+                "Helius DAS endpoint unavailable; rejecting %s holder check",
+                mint[:8],
+            )
+            self._holder_snapshot_loading_mints.discard(mint)
+            return
+
+        try:
+            snapshot = await asyncio.to_thread(
+                self._fetch_helius_holder_snapshot,
+                endpoint,
+                mint,
+            )
+            self._holder_snapshot_by_mint[mint] = snapshot
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            self._holder_snapshot_retry_at[mint] = time.monotonic() + 60.0
+            logging.getLogger(__name__).warning(
+                "Verified holder data unavailable for %s: %s",
+                mint[:8],
+                error,
+            )
+        finally:
+            self._holder_snapshot_loading_mints.discard(mint)
+
+    @staticmethod
+    def _fetch_helius_holder_snapshot(endpoint: str, mint: str) -> Dict[str, Any]:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": "hoody-holder-snapshot",
+            "method": "getTokenAccounts",
+            "params": {"mint": mint, "page": 1, "limit": 1000},
+        }
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": PUBLIC_RPC_USER_AGENT,
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=8.0) as response:
+            response_payload = json.loads(response.read().decode("utf-8"))
+        if "error" in response_payload:
+            raise ValueError(response_payload["error"])
+        result = response_payload.get("result", {})
+        accounts = result.get("token_accounts")
+        if not isinstance(accounts, list):
+            raise ValueError("Helius DAS response omitted token_accounts")
+
+        owners = {
+            account["owner"]
+            for account in accounts
+            if isinstance(account, dict)
+            and isinstance(account.get("owner"), str)
+            and int(account.get("amount", 0)) > 0
+        }
+        return {
+            "source": "HELIUS_DAS_GET_TOKEN_ACCOUNTS",
+            "fetched_at": time.time(),
+            "unique_nonzero_holders_lower_bound": len(owners),
+            "accounts_examined": len(accounts),
+            "is_first_page_only": True,
+        }
+
+    def _portfolio_snapshot(self) -> Dict[str, Any]:
+        portfolio = self.execution_guard.portfolio
+        agent_portfolios = [
+            {
+                "agent_id": agent.agent_id,
+                "agent_name": agent.agent_name,
+                "liquid_balance_sol": agent.liquid_balance_sol,
+                "realized_pnl_sol": agent.realized_pnl_sol,
+                "roi_pct": agent.roi_pct,
+                "total_trades_count": agent.total_trades_count,
+                "winning_trades_count": agent.winning_trades_count,
+                "losing_trades_count": agent.losing_trades_count,
+                "outlier_runners_count": agent.outlier_runners_count,
+                "trades_completed": agent.trades_completed,
+                "max_competition_trades": MAX_COMPETITION_TRADES,
+                "is_sprint_complete": agent.is_sprint_complete,
+                "open_positions_count": len(agent.open_positions),
+            }
+            for agent in portfolio.agent_portfolios.values()
+        ]
+        positions = [
+            {
+                "position_id": position.position_id,
+                "token_mint": position.mint,
+                "agent_id": position.agent_id,
+                "strategy": position.strategy_source,
+                "entry_price": position.effective_entry_price,
+                "current_price": self.token_price_tracker.get(
+                    position.mint,
+                    position.effective_entry_price,
+                ),
+                "position_size_sol": position.position_size_sol,
+                "total_tokens": position.total_tokens,
+                "remaining_tokens": position.remaining_tokens,
+                "status": position.status,
+                "is_outlier": position.is_outlier_runner,
+                "unrealized_pnl": (
+                    (
+                        self.token_price_tracker.get(
+                            position.mint,
+                            position.effective_entry_price,
+                        )
+                        / position.effective_entry_price
+                        - 1.0
+                    )
+                    * 100.0
+                ),
+            }
+            for position in portfolio.open_positions.values()
+        ]
+        return {
+            "initial_balance_sol": portfolio.initial_balance_sol,
+            "liquid_balance_sol": portfolio.liquid_balance_sol,
+            "total_equity_sol": portfolio.total_equity_sol,
+            "realized_pnl_sol": portfolio.realized_pnl_sol,
+            "shadow_mode": self.shadow_mode,
+            "closed_trade_count": portfolio.total_trades_count,
+            "outliers_count": portfolio.outlier_runners_count,
+            "agent_portfolios": agent_portfolios,
+            "positions": positions,
+        }
+
+    def _micro_scaler_scorecard(self) -> Dict[str, Any]:
+        outcomes = self._micro_scaler_completed_outcomes
+        pnl_values = [outcome["net_pnl_sol"] for outcome in outcomes]
+        return {
+            "closed_trade_count": len(outcomes),
+            "winning_trade_count": sum(pnl > 0 for pnl in pnl_values),
+            "losing_trade_count": sum(pnl < 0 for pnl in pnl_values),
+            "net_pnl_sol": sum(pnl_values),
+            "mean_net_pnl_sol": statistics.mean(pnl_values) if pnl_values else 0.0,
+            "median_net_pnl_sol": statistics.median(pnl_values) if pnl_values else 0.0,
+            "mean_max_favorable_excursion_pct": (
+                statistics.mean(outcome["max_favorable_excursion_pct"] for outcome in outcomes)
+                if outcomes else 0.0
+            ),
+            "mean_max_adverse_excursion_pct": (
+                statistics.mean(outcome["max_adverse_excursion_pct"] for outcome in outcomes)
+                if outcomes else 0.0
+            ),
+            "tp1_hit_count": sum(outcome["tp1_hit"] for outcome in outcomes),
+            "tp2_hit_count": sum(outcome["tp2_hit"] for outcome in outcomes),
+            "policy_status": self._max_strategy_review.status(outcomes),
+        }
+
+    def _build_full_telemetry_payload(self, event_name: str = "SNAPSHOT") -> Dict[str, Any]:
+        portfolio = self.execution_guard.portfolio
+        now = int(time.time() * 1000)
+        adjustments = self.signal_engine.recent_strategy_adjustments()
+        latest_comment = {
+            item["agent_id"]: item["rationale"]
+            for item in adjustments
+            if item.get("agent_id") and item.get("rationale")
+        }
+        agents = []
+        for agent in portfolio.agent_portfolios.values():
+            history = self._agent_balance_history[agent.agent_id]
+            history["sol"].append({"timestamp": now, "balance_sol": agent.liquid_balance_sol})
+            history["sol"] = history["sol"][-120:]
+            agent_positions = []
+            for position in agent.open_positions.values():
+                current_price = self.token_price_tracker.get(position.mint, position.effective_entry_price)
+                agent_positions.append({
+                    "position_id": position.position_id,
+                    "token_mint": position.mint,
+                    "entry_price": position.effective_entry_price,
+                    "current_price": current_price,
+                    "current_multiple": current_price / position.effective_entry_price,
+                    "unrealized_pnl": (current_price / position.effective_entry_price - 1.0) * 100.0,
+                    "rungs": [rung.__dict__ for rung in position.rungs],
+                })
+            agents.append({
+                "agentId": agent.agent_id,
+                "agentName": agent.agent_name,
+                "strategyTag": agent.agent_name,
+                "status": "ACTIVE" if agent.open_positions else "IDLE",
+                "sprintProgress": f"{agent.trades_completed}/{MAX_COMPETITION_TRADES}",
+                "allocatedBalance": agent.initial_balance_sol,
+                "liquidBalance": agent.liquid_balance_sol,
+                "realizedPnL": agent.realized_pnl_sol,
+                "winRatePct": agent.win_rate_pct,
+                "tradesCompleted": agent.trades_completed,
+                "solBalanceHistory": history["sol"],
+                "activePositions": agent_positions,
+                "lastStrategyComment": latest_comment.get(agent.agent_id, "Monitoring live market conditions."),
+            })
+
+        positions = []
+        for position in portfolio.open_positions.values():
+            current_price = self.token_price_tracker.get(position.mint, position.effective_entry_price)
+            positions.append({
+                "position_id": position.position_id,
+                "token_mint": position.mint,
+                "agent_id": position.agent_id,
+                "strategy": position.strategy_source,
+                "entry_price": position.effective_entry_price,
+                "current_price": current_price,
+                "current_multiple": current_price / position.effective_entry_price,
+                "unrealized_pnl": (current_price / position.effective_entry_price - 1.0) * 100.0,
+                "position_size_sol": position.position_size_sol,
+                "status": position.status,
+                "rungs": [rung.__dict__ for rung in position.rungs],
+            })
+        return {
+            "type": "telemetry_update",
+            "source": "HOODY_PYTHON_ENGINE",
+            "timestamp": now,
+            "event_name": event_name,
+            "portfolio": {
+                "currency": "SOL",
+                "allocatedBalance": portfolio.initial_balance_sol,
+                "liquidBalance": portfolio.liquid_balance_sol,
+                "realizedPnL": portfolio.realized_pnl_sol,
+                "tradesCompleted": portfolio.total_trades_count,
+                "shadowMode": self.shadow_mode,
+            },
+            "agents": agents,
+            "positions": positions,
+            "strategy_adjustments": adjustments,
+            "max_validation_scorecard": self._micro_scaler_scorecard(),
+            "max_strategy_review": self._max_strategy_review.status(
+                self._micro_scaler_completed_outcomes
+            ),
+        }
+
+    async def _ws_bridge_handler(self, websocket: Any):
+        self.connected_web_clients.add(websocket)
+        remote = getattr(websocket, 'remote_address', 'local_client')
+        print(f"\n\033[92m[WEB COCKPIT BRIDGE]\033[0m Browser connected from {remote}")
+
+        try:
+            snapshot = self._portfolio_snapshot()
+            initial_payload = {
+                "source": "HOODY_PYTHON_ENGINE",
+                "timestamp": int(time.time() * 1000),
+                "message": "Connected to Hoody Live 5-Agent Engine",
+                "portfolio_state": snapshot,
+                "agent_portfolios": snapshot["agent_portfolios"],
+                "positions": snapshot["positions"],
+            }
+            await websocket.send(json.dumps(initial_payload))
+
+            async for message in websocket:
+                try:
+                    payload = json.loads(message)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                if payload.get("type") == "simulated_trade" and os.getenv("HOODY_TEST_MODE") == "1":
+                    await self._handle_raw_event(payload)
+        except Exception:
+            pass
+        finally:
+            self.connected_web_clients.discard(websocket)
+            print("\033[90m[WEB COCKPIT BRIDGE]\033[0m Browser disconnected.")
+
+    async def _broadcast_to_web_cockpit(self, payload: Dict[str, Any]):
+        if not self.connected_web_clients:
+            return
+
+        message_str = json.dumps(payload)
+        stale_clients = set()
+
+        for client in self.connected_web_clients:
+            try:
+                await client.send(message_str)
+            except Exception:
+                stale_clients.add(client)
+
+        for stale in stale_clients:
+            self.connected_web_clients.discard(stale)
+
+    def _render_cockpit_dashboard(self):
+        uptime = int(time.time() - self.start_time)
+        hrs, rem = divmod(uptime, 3600)
+        mins, secs = divmod(rem, 60)
+        uptime_str = f"{hrs:02d}:{mins:02d}:{secs:02d}"
+
+        liquid_sol = self.execution_guard.portfolio.liquid_balance_sol
+        realized_pnl = self.execution_guard.portfolio.realized_pnl_sol
+        open_pos_count = len(self.execution_guard.portfolio.open_positions)
+        outliers = self.execution_guard.portfolio.outlier_runners_count
+        wins = self.execution_guard.portfolio.winning_trades_count
+        losses = self.execution_guard.portfolio.losing_trades_count
+        total_events = self.streamer.events_processed
+        mints_in_window = len(self.aggregator.token_windows)
+        web_clients = len(self.connected_web_clients)
+
+        pnl_color = "\033[92m" if realized_pnl >= 0 else "\033[91m"
+        reset = "\033[0m"
+
+        dashboard = f"""
+\033[96m+--------------------------------------------------------------------------------------+
+|                        HOODY TRADING BOT - LIVE 5-AGENT HUD                          |
++--------------------------------------------------------------------------------------+\033[0m
+  \033[97mStatus:\033[0m \033[92mONLINE (Latency: 250ms | Shadow Mode)\033[0m  |  \033[97mUptime:\033[0m {uptime_str}  |  \033[97mUI Bridge:\033[0m :{self.bridge_port} ({web_clients} active)
+  \033[97mStream Packets:\033[0m {total_events:,}  |  \033[97mMints in 30s Window:\033[0m {mints_in_window}  |  \033[97mQualified Tokens:\033[0m {self.total_candidates_qualified}
+  \033[97mLiquid Balance:\033[0m {liquid_sol:.4f} SOL  |  \033[97mRealized Net PnL:\033[0m {pnl_color}{realized_pnl:+.4f} SOL{reset}  |  \033[97mWin/Loss:\033[0m {wins}W / {losses}L
+  \033[97mActive Positions:\033[0m {open_pos_count} open  |  \033[97mOutlier Moonbags Active:\033[0m {outliers}
+\033[96m+--------------------------------------------------------------------------------------+\033[0m"""
+        print(dashboard)
+        print("  [10-TRADE SPRINT LEADERBOARD]")
+        print("  Agent              Sprint    Liquid SOL    Net PnL     W/L")
+        for agent in self.execution_guard.portfolio.agent_portfolios.values():
+            print(
+                f"  {agent.agent_name:<19} {agent.trades_completed:>2}/10"
+                f"    {agent.liquid_balance_sol:>10.4f}"
+                f"  {agent.realized_pnl_sol:>+9.4f}"
+                f"  {agent.winning_trades_count}/{agent.losing_trades_count}"
+                f"{'  COMPLETE' if agent.is_sprint_complete else ''}"
+            )
+
+    async def _handle_raw_event(self, event: Dict[str, Any]):
+        signature = event.get("signature", "UNKNOWN")
+        event_type = str(event.get("event_type", "OTHER")).upper()
+
+        source = str(event.get("source", "")).strip().lower()
+        if source != "pump.fun":
+            return
+
+        if event_type == "TOKEN_CREATION":
+            pump_create = event.get("pump_create")
+            if isinstance(pump_create, dict):
+                mint = str(pump_create.get("mint", ""))
+                created_at = int(pump_create.get("created_at", 0))
+                if mint and created_at > 0:
+                    self._pump_creation_by_mint[mint] = {
+                        "source": "PUMP_CREATE_EVENT",
+                        "signature": signature,
+                        "created_at": created_at,
+                        "bonding_curve": pump_create.get("bonding_curve"),
+                    }
+            return
+
+        if event_type not in {"BUY", "SELL"}:
+            return
+
+        pump_trade = event.get("pump_trade")
+        if not isinstance(pump_trade, dict):
+            return
+
+        is_buy = bool(pump_trade.get("is_buy"))
+        if (event_type == "BUY") != is_buy:
+            return
+        mint = str(pump_trade.get("mint", ""))
+        wallet = str(pump_trade.get("wallet", ""))
+        sol_amount = float(pump_trade.get("sol_amount", 0.0))
+        raw_token_price = float(pump_trade.get("price_sol_per_raw_token", 0.0))
+        if not mint or not wallet or sol_amount <= 0.0 or raw_token_price <= 0.0:
+            return
+
+        supply_data = self._token_supply_by_mint.get(mint)
+        if supply_data is None:
+            retry_at = self._token_supply_retry_at.get(mint, 0.0)
+            if (
+                mint not in self._token_supply_loading_mints
+                and time.monotonic() >= retry_at
+            ):
+                self._token_supply_loading_mints.add(mint)
+                asyncio.create_task(self._load_token_supply(mint))
+            return
+        token_supply, token_decimals = supply_data
+        current_price = raw_token_price * (10 ** token_decimals)
+
+        sol_usd_price = await self._get_live_sol_usd_price()
+        if sol_usd_price is None:
+            return
+
+        market_cap_usd = current_price * token_supply * sol_usd_price
+        if market_cap_usd <= 0.0:
+            return
+        self.token_price_tracker[mint] = current_price
+        self._verified_market_data_by_mint[mint] = {
+            "source": "PUMP_TRADE_EVENT_AND_JUPITER_SOL_USD",
+            "signature": signature,
+            "trade_timestamp": pump_trade.get("trade_timestamp"),
+            "price_sol": current_price,
+            "market_cap_usd": market_cap_usd,
+            "sol_usd_price": sol_usd_price,
+            "token_supply": token_supply,
+            "virtual_sol_reserves": pump_trade.get("virtual_sol_reserves"),
+            "virtual_token_reserves": pump_trade.get("virtual_token_reserves"),
+            "real_sol_reserves": pump_trade.get("real_sol_reserves"),
+            "real_token_reserves": pump_trade.get("real_token_reserves"),
+        }
+        creation_proof = self._pump_creation_by_mint.get(mint)
+        if creation_proof is not None:
+            sample = self._first_minute_volume_by_mint.setdefault(
+                mint,
+                {
+                    "created_at": float(creation_proof["created_at"]),
+                    "buy_volume_sol": 0.0,
+                },
+            )
+            if event_type == "BUY":
+                sample["buy_volume_sol"] += sol_amount
+            sample["market_proof"] = self._verified_market_data_by_mint[mint]
+
+        if mint in self.execution_guard.portfolio.open_positions:
+            self.execution_guard.update_price_tick(mint, current_price)
+
+        await self._broadcast_to_web_cockpit(self._build_full_telemetry_payload("PRICE_TICK"))
+
+        self.aggregator.record_trade(
+            mint=mint,
+            event_type=event_type,
+            wallet=wallet,
+            sol_amount=sol_amount,
+            signature=signature,
+            market_cap_usd=market_cap_usd,
+        )
+
+        now = time.time()
+        if now - self.last_dashboard_render >= 2.0:
+            self._render_cockpit_dashboard()
+            self.aggregator.prune_dormant_tokens()
+            self.last_dashboard_render = now
+
+            await self._broadcast_to_web_cockpit({
+                "source": "HOODY_STREAM",
+                "timestamp": int(now * 1000),
+                "packets_received": self.streamer.events_processed,
+                "active_mints": len(self.aggregator.token_windows),
+                "portfolio_state": self._portfolio_snapshot(),
+                "agent_portfolios": self._portfolio_snapshot()["agent_portfolios"],
+                "positions": self._portfolio_snapshot()["positions"],
+            })
+
+    async def _handle_qualified_candidate(self, telemetry: WindowTelemetry):
+        self.total_candidates_qualified += 1
+        self._append_micro_scaler_validation_event({
+            "event": "CANDIDATE_OBSERVED",
+            "mint": telemetry.mint,
+            "reason": "FIRST_MINUTE_VOLUME_SAMPLER_OWNS_ENTRY",
+        })
+        return
+
+        market_proof = self._verified_market_data_by_mint.get(telemetry.mint)
+        if market_proof is None:
+            self._append_micro_scaler_validation_event({
+                "event": "CANDIDATE_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "VERIFIED_PUMP_MARKET_DATA_UNAVAILABLE",
+            })
+            return
+        creation_proof = self._pump_creation_by_mint.get(telemetry.mint)
+        if creation_proof is None:
+            self._append_micro_scaler_validation_event({
+                "event": "CANDIDATE_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "PUMP_CREATE_EVENT_NOT_OBSERVED",
+            })
+            return
+        token_age_seconds = time.time() - float(creation_proof["created_at"])
+        if not MIN_TOKEN_AGE_SECONDS <= token_age_seconds <= MAX_TOKEN_AGE_SECONDS:
+            self._append_micro_scaler_validation_event({
+                "event": "CANDIDATE_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "TOKEN_AGE_OUTSIDE_MAX_WINDOW",
+                "token_age_seconds": token_age_seconds,
+                "creation_proof": creation_proof,
+            })
+            return
+        real_curve_sol = float(market_proof["real_sol_reserves"]) / 1_000_000_000.0
+        if real_curve_sol < MIN_REAL_CURVE_SOL:
+            self._append_micro_scaler_validation_event({
+                "event": "CANDIDATE_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "INSUFFICIENT_REAL_CURVE_SOL",
+                "real_curve_sol": real_curve_sol,
+                "market_proof": market_proof,
+            })
+            return
+        holder_snapshot = self._holder_snapshot_by_mint.get(telemetry.mint)
+        if holder_snapshot is None:
+            retry_at = self._holder_snapshot_retry_at.get(telemetry.mint, 0.0)
+            if (
+                telemetry.mint not in self._holder_snapshot_loading_mints
+                and time.monotonic() >= retry_at
+            ):
+                self._holder_snapshot_loading_mints.add(telemetry.mint)
+                asyncio.create_task(self._load_holder_snapshot(telemetry.mint))
+            self._append_micro_scaler_validation_event({
+                "event": "CANDIDATE_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "HELIUS_HOLDER_SNAPSHOT_PENDING",
+            })
+            return
+        holder_count = int(holder_snapshot["unique_nonzero_holders_lower_bound"])
+        if holder_count < MIN_UNIQUE_HOLDERS:
+            self._append_micro_scaler_validation_event({
+                "event": "CANDIDATE_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "INSUFFICIENT_UNIQUE_HOLDERS",
+                "holder_snapshot": holder_snapshot,
+            })
+            return
+
+        current_price = float(market_proof["price_sol"])
+        telemetry_dict = {
+            "mint": telemetry.mint,
+            "estimated_market_cap_usd": telemetry.estimated_market_cap_usd,
+            "n_buys_30s": telemetry.n_buys_30s,
+            "n_sells_30s": telemetry.n_sells_30s,
+            "n_distinct_wallets_30s": telemetry.n_distinct_wallets_30s,
+            "buy_sol_total_30s": telemetry.buy_sol_total_30s,
+            "buy_sol_median_30s": telemetry.buy_sol_median_30s,
+            "capital_density_sol": telemetry.capital_density_sol,
+            "wallet_to_buy_ratio_30s": telemetry.wallet_to_buy_ratio_30s,
+            "acceleration_ratio": telemetry.acceleration_ratio,
+            "market_data_source": market_proof["source"],
+            "token_age_seconds": token_age_seconds,
+            "real_curve_sol": real_curve_sol,
+            "unique_nonzero_holders_lower_bound": holder_count,
+        }
+        asyncio.create_task(
+            self._poll_supplementary_candidate_data(telemetry.mint)
+        )
+
+        max_signal = self.signal_engine.max_scalper.evaluate(telemetry_dict)
+        self._append_micro_scaler_validation_event({
+            "event": "CANDIDATE_EVALUATED",
+            "mint": telemetry.mint,
+            "market_cap_usd": telemetry.estimated_market_cap_usd,
+            "signal_action": max_signal.action,
+            "signal_confidence": max_signal.confidence,
+            "signal_reason": max_signal.reason,
+            "telemetry": telemetry_dict,
+            "market_proof": market_proof,
+            "creation_proof": creation_proof,
+            "holder_snapshot": holder_snapshot,
+        })
+
+        await self._broadcast_to_web_cockpit({
+            "source": "MICRO_SCALER_VALIDATION",
+            "timestamp": int(time.time() * 1000),
+            "candidate": telemetry_dict,
+            "decision": max_signal.action,
+            "trigger_source": "MAX_MICRO_SCALP",
+            "confidence": max_signal.confidence,
+            "passed": max_signal.action == "BUY",
+            "owning_agent_id": VALIDATION_AGENT_ID,
+            "validation_mode": "MICRO_SCALER_MAX_ONLY_SHADOW",
+            "portfolio_state": self._portfolio_snapshot(),
+            "agent_portfolios": self._portfolio_snapshot()["agent_portfolios"],
+            "positions": self._portfolio_snapshot()["positions"],
+        })
+
+        if max_signal.action != "BUY":
+            return
+
+        max_portfolio = self.execution_guard.portfolio.agent_portfolios[VALIDATION_AGENT_ID]
+        if max_portfolio.is_sprint_complete or max_portfolio.trades_completed >= MAX_COMPETITION_TRADES:
+            self._append_micro_scaler_validation_event({
+                "event": "ENTRY_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "MAX_SPRINT_COMPLETE",
+            })
+            return
+
+        suggested_size_sol = min(0.10, max(0.01, max_signal.position_size_sol))
+        print(
+            f"\n[MAX VALIDATION BUY] Confidence: {max_signal.confidence:.4f} | "
+            f"TTL: {max_signal.target_ttl_seconds}s | Token: {telemetry.mint}"
+        )
+        position = self.execution_guard.open_position(
+            mint=telemetry.mint,
+            signal_price=current_price,
+            entry_market_cap_usd=telemetry.estimated_market_cap_usd,
+            agent_id=VALIDATION_AGENT_ID,
+            strategy_source="MAX_MICRO_SCALP_VALIDATION",
+            ttl_seconds=max_signal.target_ttl_seconds,
+            conviction=max_signal.confidence,
+            allocation_sol=suggested_size_sol,
+        )
+        if position is None:
+            self._append_micro_scaler_validation_event({
+                "event": "ENTRY_SKIPPED",
+                "mint": telemetry.mint,
+                "reason": "POSITION_NOT_OPENED",
+            })
+            return
+        self._micro_scaler_entries[position.position_id] = {
+            "mint": telemetry.mint,
+            "entry_price": position.effective_entry_price,
+            "position_size_sol": position.position_size_sol,
+            "signal_confidence": max_signal.confidence,
+            "telemetry": telemetry_dict,
+            "market_proof": market_proof,
+        }
+        self._append_micro_scaler_validation_event({
+            "event": "POSITION_OPENED",
+            "position_id": position.position_id,
+            **self._micro_scaler_entries[position.position_id],
+        })
+
+    async def _poll_supplementary_candidate_data(self, mint: str) -> None:
+        """Publish background token-account reads without touching the Helius stream."""
+        now = time.monotonic()
+        if (
+            mint in self._supplementary_metadata_polling_mints
+            or self._supplementary_metadata_cache_until.get(mint, 0.0) > now
+        ):
+            return
+
+        self._supplementary_metadata_polling_mints.add(mint)
+        try:
+            metadata = await self.supplementary_rpc.get_token_metadata(mint)
+        except ConnectionError as error:
+            self._supplementary_metadata_cache_until[mint] = time.monotonic() + 10.0
+            logging.getLogger(__name__).warning(
+                "Supplementary metadata polling failed for %s: %s",
+                mint[:8],
+                error,
+            )
+            return
+        finally:
+            self._supplementary_metadata_polling_mints.discard(mint)
+
+        self._supplementary_metadata_cache_until[mint] = time.monotonic() + 30.0
+
+        await self._broadcast_to_web_cockpit({
+            "source": "SUPPLEMENTARY_READ_RPC",
+            "timestamp": int(time.time() * 1000),
+            "event_name": "TOKEN_METADATA",
+            "mint": mint,
+            "metadata": metadata,
+            "agent_balances": [
+                {
+                    "agent_id": agent.agent_id,
+                    "liquid_balance_sol": agent.liquid_balance_sol,
+                }
+                for agent in self.execution_guard.portfolio.agent_portfolios.values()
+            ],
+        })
+
+    def _handle_lifecycle_event(self, event_name: str, position: Position, data: Dict[str, Any]):
+        pnl_pct = (position.exit_price - position.effective_entry_price) / position.effective_entry_price if position.exit_price else 0.0
+
+        if event_name == "POSITION_CLOSED":
+            print(
+                f"[POSITION CLOSED: {position.status}] {position.position_id} "
+                f"| PnL: {position.realized_pnl_sol:+.4f} SOL"
+            )
+        elif event_name == "TP_RUNG_1":
+            print(
+                f"[TP RUNG 1 TRIGGERED] {position.position_id} "
+                f"| Recouped 100% Capital | Proceeds: "
+                f"{float(data.get('sol_recovered', 0.0)):.4f} SOL"
+            )
+
+        if position.agent_id == VALIDATION_AGENT_ID:
+            validation_entry = self._micro_scaler_entries.get(position.position_id, {})
+            max_favorable_excursion_pct = (
+                position.highest_price_seen / position.effective_entry_price - 1.0
+            )
+            max_adverse_excursion_pct = (
+                position.lowest_price_seen / position.effective_entry_price - 1.0
+            )
+            net_pnl_sol = float(data.get("net_trade_pnl_sol", 0.0))
+            self._append_micro_scaler_validation_event({
+                "event": event_name,
+                "position_id": position.position_id,
+                "mint": position.mint,
+                "status": position.status,
+                "exit_reason": position.exit_reason,
+                "price_multiple": (
+                    position.exit_price / position.effective_entry_price
+                    if position.exit_price and position.effective_entry_price > 0
+                    else 0.0
+                ),
+                "net_pnl_sol": net_pnl_sol,
+                "max_favorable_excursion_pct": max_favorable_excursion_pct,
+                "max_adverse_excursion_pct": max_adverse_excursion_pct,
+                "tp1_hit": position.tp1_breached,
+                "tp2_hit": position.tp2_breached,
+                **validation_entry,
+                "policy_label": validation_entry.get(
+                    "policy_label",
+                    self._max_strategy_review.policy_label,
+                ),
+            })
+            if event_name == "POSITION_CLOSED":
+                self._micro_scaler_completed_outcomes.append({
+                    "net_pnl_sol": net_pnl_sol,
+                    "max_favorable_excursion_pct": max_favorable_excursion_pct,
+                    "max_adverse_excursion_pct": max_adverse_excursion_pct,
+                    "tp1_hit": float(position.tp1_breached),
+                    "tp2_hit": float(position.tp2_breached),
+                    "policy_label": validation_entry.get(
+                        "policy_label",
+                        self._max_strategy_review.policy_label,
+                    ),
+                })
+                self._micro_scaler_entries.pop(position.position_id, None)
+                review = self._max_strategy_review.review(
+                    self._micro_scaler_completed_outcomes
+                )
+                if review:
+                    self._append_micro_scaler_validation_event({
+                        "event": "MAX_STRATEGY_REVIEW",
+                        **review,
+                    })
+
+        self.logger.log_trade_event(
+            position_id=position.position_id,
+            mint=position.mint,
+            action=event_name,
+            entry_price=position.effective_entry_price,
+            exit_price=position.exit_price,
+            market_cap_usd=position.entry_market_cap_usd,
+            allocation_sol=position.position_size_sol,
+            realized_pnl_sol=position.realized_pnl_sol,
+            trade_return_pct=pnl_pct,
+            consensus_score=0.88,
+            fred_signal="BUY",
+            greg_signal="BUY",
+            ml_alpha_prob=0.85,
+            status=position.status
+        )
+
+        asyncio.create_task(self._broadcast_to_web_cockpit({
+            "source": "EXECUTION_LEDGER",
+            "timestamp": int(time.time() * 1000),
+            "event_name": event_name,
+            "portfolio_state": self._portfolio_snapshot(),
+            "agent_portfolios": self._portfolio_snapshot()["agent_portfolios"],
+            "positions": self._portfolio_snapshot()["positions"],
+            "max_validation_scorecard": self._micro_scaler_scorecard(),
+            "max_strategy_review": self._max_strategy_review.status(
+                self._micro_scaler_completed_outcomes
+            ),
+            "position": {
+                "position_id": position.position_id,
+                "strategy": position.strategy_source,
+                "mint": position.mint,
+                "entry_price": position.effective_entry_price,
+                "exit_price": position.exit_price,
+                "realized_pnl_sol": position.realized_pnl_sol,
+                "status": position.status,
+                "is_outlier": position.is_outlier_runner
+            }
+        }))
+        asyncio.create_task(self._broadcast_to_web_cockpit(self._build_full_telemetry_payload(event_name)))
+
+    async def start(self):
+        print(f"[MASTER BOT] Launching 5-Agent pipeline with Latency Guard on ws://localhost:{self.bridge_port}...")
+        self._render_cockpit_dashboard()
+
+        if websockets:
+            try:
+                async with websockets.serve(self._ws_bridge_handler, "localhost", self.bridge_port):
+                    print(f"\033[92m[BRIDGE ONLINE]\033[0m Listening for React Cockpit UI on ws://localhost:{self.bridge_port}")
+                    sampler_task = asyncio.create_task(self._run_first_minute_volume_sampler())
+                    try:
+                        await self.streamer.connect_and_stream()
+                    finally:
+                        sampler_task.cancel()
+                return
+            except Exception as e:
+                print(f"[BRIDGE WARNING] Could not start bridge server on port {self.bridge_port}: {e}")
+
+        sampler_task = asyncio.create_task(self._run_first_minute_volume_sampler())
+        try:
+            await self.streamer.connect_and_stream()
+        finally:
+            sampler_task.cancel()
+
+    async def _run_first_minute_volume_sampler(self) -> None:
+        while True:
+            await asyncio.sleep(FIRST_MINUTE_RANKING_INTERVAL_SECONDS)
+            now = time.time()
+            ranked = sorted(
+                (
+                    (mint, sample)
+                    for mint, sample in self._first_minute_volume_by_mint.items()
+                    if FIRST_MINUTE_SECONDS <= now - sample["created_at"] < 120.0
+                    and mint not in self._max_sampled_mints
+                    and "market_proof" in sample
+                ),
+                key=lambda item: item[1]["buy_volume_sol"],
+                reverse=True,
+            )
+            for rank, (mint, sample) in enumerate(ranked[:MAX_FIRST_MINUTE_ENTRIES_PER_CYCLE], start=1):
+                proof = sample["market_proof"]
+                position = self.execution_guard.open_position(
+                    mint=mint,
+                    signal_price=float(proof["price_sol"]),
+                    entry_market_cap_usd=float(proof["market_cap_usd"]),
+                    agent_id=VALIDATION_AGENT_ID,
+                    strategy_source="MAX_FIRST_MINUTE_VOLUME_RANK",
+                    ttl_seconds=90,
+                    allocation_sol=self._max_strategy_review.allocation_sol,
+                    conviction=0.70,
+                )
+                if position is None:
+                    continue
+                self._max_sampled_mints.add(mint)
+                self._micro_scaler_entries[position.position_id] = {
+                    "mint": mint,
+                    "entry_price": position.effective_entry_price,
+                    "position_size_sol": position.position_size_sol,
+                    "first_minute_volume_sol": sample["buy_volume_sol"],
+                    "first_minute_volume_rank": rank,
+                    "policy_label": self._max_strategy_review.policy_label,
+                    "market_proof": proof,
+                }
+                self._append_micro_scaler_validation_event({
+                    "event": "POSITION_OPENED",
+                    "position_id": position.position_id,
+                    **self._micro_scaler_entries[position.position_id],
+                })
+
+
+if __name__ == "__main__":
+    bot = HoodyMasterBot(shadow_mode=True)
+    try:
+        asyncio.run(bot.start())
+    except KeyboardInterrupt:
+        print("\n[INFO] Master Bot gracefully stopped.")
+</file>
+
+<file path="module_1_ingestion.py">
+"""
+HOODY Production Architecture - Module 1: Live Ingestion & WebSocket Streamer
+=============================================================================
+Description:
+  Asynchronously connects to Solana mainnet WebSocket RPC (Helius, QuickNode, or public RPC).
+  Streams and parses live Pump.fun program transactions in real-time.
+  Extracts signatures, mint creation events, trade instructions (Buy/Sell), and log traces.
+  Features automatic reconnect with exponential backoff and structured event queues.
+
+Requirements:
+  pip install websockets aiohttp
+"""
+
+import asyncio
+import base64
+import json
+import logging
+import os
+import sys
+import struct
+import time
+import urllib.error
+import urllib.request
+from itertools import cycle
+from typing import Optional, Callable, Dict, Any, Union, Awaitable, Iterable
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+try:
+    import websockets
+    from websockets.exceptions import ConnectionClosedError, ConnectionClosedOK
+except ImportError:
+    print("[ERROR] 'websockets' library is required. Run: pip install websockets")
+    sys.exit(1)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%H:%M:%S"
+)
+logger = logging.getLogger("IngestionStreamer")
+
+PUMP_FUN_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+PUMP_TRADE_EVENT_MIN_BYTES = 129
+PUMP_CREATE_EVENT_MIN_BYTES = 8 + 12 + 128 + 8 + 32
+LAMPORTS_PER_SOL = 1_000_000_000
+DEFAULT_WS_URL = (
+    os.getenv("HELIUS_WS_URL")
+    or os.getenv("SOLANA_WS_URL")
+    or "wss://api.mainnet-beta.solana.com"
+)
+DEFAULT_SUPPLEMENTARY_RPC_URLS = (
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com",
+    "https://rpc.polkachu.com/solana",
+)
+PUBLIC_RPC_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36"
+)
+READ_ONLY_RPC_METHODS = frozenset({
+    "getAccountInfo",
+    "getBalance",
+    "getMultipleAccounts",
+    "getTokenAccountBalance",
+    "getTokenSupply",
+})
+
+EventCallbackType = Union[
+    Callable[[Dict[str, Any]], None],
+    Callable[[Dict[str, Any]], Awaitable[None]]
+]
+
+
+def _base58_encode(value: bytes) -> str:
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    number = int.from_bytes(value, "big")
+    encoded = ""
+    while number:
+        number, remainder = divmod(number, 58)
+        encoded = alphabet[remainder] + encoded
+    leading_zeroes = len(value) - len(value.lstrip(b"\x00"))
+    return ("1" * leading_zeroes) + (encoded or "")
+
+
+def decode_pump_trade_event(raw_logs: Any) -> Optional[Dict[str, Any]]:
+    """Decode the stable leading fields of Pump.fun's Anchor TradeEvent."""
+    if not isinstance(raw_logs, list):
+        return None
+
+    for log in raw_logs:
+        if not isinstance(log, str) or not log.startswith("Program data: "):
+            continue
+        try:
+            event_bytes = base64.b64decode(
+                log[len("Program data: "):].strip(),
+                validate=True,
+            )
+        except (ValueError, TypeError):
+            continue
+
+        if len(event_bytes) < PUMP_TRADE_EVENT_MIN_BYTES:
+            continue
+        is_buy = event_bytes[56]
+        if is_buy not in (0, 1):
+            continue
+
+        sol_amount_lamports = struct.unpack_from("<Q", event_bytes, 40)[0]
+        token_amount_raw = struct.unpack_from("<Q", event_bytes, 48)[0]
+        virtual_sol_reserves = struct.unpack_from("<Q", event_bytes, 97)[0]
+        virtual_token_reserves = struct.unpack_from("<Q", event_bytes, 105)[0]
+        if (
+            sol_amount_lamports <= 0
+            or token_amount_raw <= 0
+            or virtual_sol_reserves <= 0
+            or virtual_token_reserves <= 0
+        ):
+            continue
+
+        return {
+            "mint": _base58_encode(event_bytes[8:40]),
+            "sol_amount": sol_amount_lamports / LAMPORTS_PER_SOL,
+            "token_amount_raw": token_amount_raw,
+            "is_buy": bool(is_buy),
+            "wallet": _base58_encode(event_bytes[57:89]),
+            "trade_timestamp": struct.unpack_from("<q", event_bytes, 89)[0],
+            "virtual_sol_reserves": virtual_sol_reserves,
+            "virtual_token_reserves": virtual_token_reserves,
+            "real_sol_reserves": struct.unpack_from("<Q", event_bytes, 113)[0],
+            "real_token_reserves": struct.unpack_from("<Q", event_bytes, 121)[0],
+            "price_sol_per_raw_token": (
+                virtual_sol_reserves
+                / (virtual_token_reserves * LAMPORTS_PER_SOL)
+            ),
+        }
+    return None
+
+
+def decode_pump_create_event(raw_logs: Any) -> Optional[Dict[str, Any]]:
+    """Decode the mint and creation time from Pump.fun's Anchor CreateEvent."""
+    if not isinstance(raw_logs, list):
+        return None
+
+    for log in raw_logs:
+        if not isinstance(log, str) or not log.startswith("Program data: "):
+            continue
+        try:
+            event_bytes = base64.b64decode(
+                log[len("Program data: "):].strip(),
+                validate=True,
+            )
+        except (ValueError, TypeError):
+            continue
+        if len(event_bytes) < PUMP_CREATE_EVENT_MIN_BYTES:
+            continue
+
+        offset = 8
+        try:
+            for _ in range(3):
+                length = struct.unpack_from("<I", event_bytes, offset)[0]
+                offset += 4 + length
+            if offset + 128 + 8 > len(event_bytes):
+                continue
+            mint = _base58_encode(event_bytes[offset:offset + 32])
+            bonding_curve = _base58_encode(event_bytes[offset + 32:offset + 64])
+            created_at = struct.unpack_from("<q", event_bytes, offset + 128)[0]
+        except struct.error:
+            continue
+        if created_at <= 0:
+            continue
+        return {
+            "mint": mint,
+            "bonding_curve": bonding_curve,
+            "created_at": created_at,
+        }
+    return None
+
+
+class SupplementaryRpcPool:
+    """Failing-over public RPC pool used only for non-streaming read calls."""
+
+    def __init__(
+        self,
+        endpoints: Optional[Iterable[str]] = None,
+        timeout_seconds: float = 8.0,
+        min_request_interval_seconds: float = 1.0,
+    ) -> None:
+        configured_endpoints = list(endpoints or self._configured_endpoints())
+        self.endpoints = tuple(
+            endpoint.rstrip("/")
+            for endpoint in configured_endpoints
+            if endpoint and "helius" not in endpoint.lower()
+        )
+        if not self.endpoints:
+            raise ValueError("Supplementary RPC pool requires a non-Helius endpoint")
+        self.timeout_seconds = timeout_seconds
+        self.min_request_interval_seconds = min_request_interval_seconds
+        self._endpoint_cycle = cycle(self.endpoints)
+        self._request_id = 0
+        self._read_lock = asyncio.Lock()
+        self._next_request_at = 0.0
+        self._endpoint_retry_at = {
+            endpoint: 0.0
+            for endpoint in self.endpoints
+        }
+
+    @staticmethod
+    def _configured_endpoints() -> tuple[str, ...]:
+        configured = os.getenv("SUPPLEMENTARY_SOLANA_RPC_URLS", "")
+        additional_endpoints = tuple(
+            endpoint.strip()
+            for endpoint in configured.split(",")
+            if endpoint.strip()
+        )
+        return DEFAULT_SUPPLEMENTARY_RPC_URLS + additional_endpoints
+
+    async def read(self, method: str, params: list[Any]) -> Any:
+        if method not in READ_ONLY_RPC_METHODS:
+            raise ValueError(f"RPC method is not permitted in supplementary pool: {method}")
+
+        async with self._read_lock:
+            failures = []
+            for _ in self.endpoints:
+                endpoint = next(self._endpoint_cycle)
+                retry_at = self._endpoint_retry_at[endpoint]
+                if retry_at > time.monotonic():
+                    failures.append(f"{endpoint}: cooling down")
+                    continue
+
+                delay = self._next_request_at - time.monotonic()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                self._next_request_at = (
+                    time.monotonic() + self.min_request_interval_seconds
+                )
+
+                self._request_id += 1
+                payload = {
+                    "jsonrpc": "2.0",
+                    "id": self._request_id,
+                    "method": method,
+                    "params": params,
+                }
+                try:
+                    response = await asyncio.to_thread(
+                        self._post_json,
+                        endpoint,
+                        payload,
+                    )
+                    if "error" in response:
+                        raise RuntimeError(response["error"])
+                    return response.get("result")
+                except urllib.error.HTTPError as error:
+                    cooldown = self._http_error_cooldown_seconds(error)
+                    self._endpoint_retry_at[endpoint] = time.monotonic() + cooldown
+                    failures.append(
+                        f"{endpoint}: HTTP {error.code}; cooling down for {cooldown:.0f}s"
+                    )
+                except (OSError, RuntimeError, urllib.error.URLError) as error:
+                    self._endpoint_retry_at[endpoint] = time.monotonic() + 10.0
+                    failures.append(f"{endpoint}: {error}; cooling down for 10s")
+
+        raise ConnectionError(
+            "All supplementary Solana RPC endpoints failed: " + "; ".join(failures)
+        )
+
+    @staticmethod
+    def _http_error_cooldown_seconds(error: urllib.error.HTTPError) -> float:
+        if error.code != 429:
+            return 10.0
+        retry_after = error.headers.get("Retry-After") if error.headers else None
+        try:
+            return max(15.0, float(retry_after))
+        except (TypeError, ValueError):
+            return 30.0
+
+    def _post_json(self, endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": PUBLIC_RPC_USER_AGENT,
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+            decoded = json.loads(response.read().decode("utf-8"))
+        if not isinstance(decoded, dict):
+            raise RuntimeError("Invalid JSON-RPC response")
+        return decoded
+
+    async def get_token_metadata(self, mint: str) -> Any:
+        return await self.read(
+            "getAccountInfo",
+            [mint, {"encoding": "jsonParsed", "commitment": "processed"}],
+        )
+
+    async def get_account_balance(self, account: str) -> Any:
+        return await self.read(
+            "getBalance",
+            [account, {"commitment": "processed"}],
+        )
+
+    async def get_token_supply(self, mint: str) -> Any:
+        return await self.read(
+            "getTokenSupply",
+            [mint, {"commitment": "processed"}],
+        )
+
+    async def get_bonding_curve_reserves(self, bonding_curve_account: str) -> Any:
+        return await self.read(
+            "getAccountInfo",
+            [bonding_curve_account, {"encoding": "base64", "commitment": "processed"}],
+        )
+
+
+class PumpFunIngestionStreamer:
+    def __init__(
+        self,
+        ws_url: str = DEFAULT_WS_URL,
+        on_event_callback: Optional[EventCallbackType] = None,
+        verbose_console: bool = False  # Quiet by default to keep Cockpit HUD clean
+    ):
+        self.ws_url = ws_url
+        self.on_event_callback = on_event_callback
+        self.verbose_console = verbose_console
+        self.is_running = False
+        self.reconnect_delay = 2
+        self.max_reconnect_delay = 30
+        self.events_processed = 0
+        self.launches_detected = 0
+        self.trades_detected = 0
+
+    async def connect_and_stream(self):
+        """
+        Main streaming loop with auto-reconnection and exponential backoff.
+        """
+        self.is_running = True
+        logger.info(f"Connecting to Solana WebSocket endpoint: {self.ws_url}")
+
+        while self.is_running:
+            try:
+                async with websockets.connect(
+                    self.ws_url,
+                    ping_interval=20,
+                    ping_timeout=20,
+                    max_size=10_000_000
+                ) as ws:
+                    self.reconnect_delay = 2
+
+                    subscription_request = {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "logsSubscribe",
+                        "params": [
+                            {"mentions": [PUMP_FUN_PROGRAM_ID]},
+                            {"commitment": "processed"}
+                        ]
+                    }
+
+                    await ws.send(json.dumps(subscription_request))
+                    await ws.recv()
+
+                    while self.is_running:
+                        message = await ws.recv()
+                        await self._handle_raw_message(message)
+
+            except (ConnectionClosedError, ConnectionClosedOK) as e:
+                logger.warning(f"WebSocket connection dropped: {e}. Reconnecting in {self.reconnect_delay}s...")
+                await asyncio.sleep(self.reconnect_delay)
+                self.reconnect_delay = min(self.reconnect_delay * 2, self.max_reconnect_delay)
+            except Exception as e:
+                logger.error(f"Unexpected streaming error: {e}. Retrying in {self.reconnect_delay}s...")
+                await asyncio.sleep(self.reconnect_delay)
+                self.reconnect_delay = min(self.reconnect_delay * 2, self.max_reconnect_delay)
+
+    async def _handle_raw_message(self, raw_message: Union[str, bytes]):
+        """
+        Parses incoming JSON-RPC log notifications and extracts token activity.
+        """
+        try:
+            if isinstance(raw_message, bytes):
+                raw_message = raw_message.decode("utf-8")
+
+            data = json.loads(raw_message)
+            if "params" not in data or "result" not in data["params"]:
+                return
+
+            result = data["params"]["result"]
+            value = result.get("value", {})
+            signature = value.get("signature", "UNKNOWN")
+            logs = value.get("logs", [])
+            err = value.get("err")
+
+            if err is not None:
+                return
+
+            self.events_processed += 1
+            is_create = False
+            is_buy = False
+            is_sell = False
+
+            for log in logs:
+                if "Instruction: Create" in log or "Instruction: InitializeMint" in log:
+                    is_create = True
+                elif "Instruction: Buy" in log:
+                    is_buy = True
+                elif "Instruction: Sell" in log:
+                    is_sell = True
+
+            if is_create:
+                event_type = "TOKEN_CREATION"
+                self.launches_detected += 1
+            elif is_buy:
+                event_type = "BUY"
+                self.trades_detected += 1
+            elif is_sell:
+                event_type = "SELL"
+                self.trades_detected += 1
+            else:
+                event_type = "OTHER_TRADE"
+
+            parsed_event: Dict[str, Any] = {
+                "source": "pump.fun",
+                "timestamp": time.time(),
+                "formatted_time": time.strftime("%H:%M:%S", time.localtime()),
+                "event_type": event_type,
+                "signature": signature,
+                "logs_count": len(logs),
+                "raw_logs": logs
+            }
+            trade_event = decode_pump_trade_event(logs)
+            if trade_event is not None:
+                parsed_event["pump_trade"] = trade_event
+            create_event = decode_pump_create_event(logs)
+            if create_event is not None:
+                parsed_event["pump_create"] = create_event
+
+            if self.verbose_console:
+                print(f"[{parsed_event['formatted_time']}] [{event_type:<14}] Sig: {signature[:20]}... | Total: {self.events_processed}")
+
+            if self.on_event_callback:
+                if asyncio.iscoroutinefunction(self.on_event_callback):
+                    await self.on_event_callback(parsed_event)
+                else:
+                    self.on_event_callback(parsed_event)
+
+        except Exception as e:
+            logger.debug(f"Error parsing log message: {e}")
+
+    def stop(self):
+        self.is_running = False
+        logger.info("Stopping Ingestion Streamer.")
+</file>
+
+<file path="module_2_window_aggregator.py">
+"""
+HOODY Production Architecture - Module 2: Sliding Window Aggregator (Fixed)
+===========================================================================
+Description:
+  Maintains in-memory 30-second sliding transaction windows per token.
+  Dynamically calculates live telemetry:
+    - n_buys_30s, n_sells_30s
+    - n_distinct_wallets_30s
+    - buy_sol_total_30s, buy_sol_median_30s, buy_sol_avg_30s
+    - capital_density_sol
+    - wallet_to_buy_ratio_30s
+    - acceleration_ratio
+  Evaluates admission gates:
+    - Buys >= 22 | Wallets >= 8 | Capital Density >= 1.2 SOL | MC <= $50,000
+  Emits qualified candidate token events to Module 3 (Multi-Agent Engine).
+
+Requirements:
+  pip install websockets aiohttp
+"""
+
+import asyncio
+import collections
+import statistics
+import time
+from typing import Dict, List, Optional, Set, Callable, Union, Awaitable, Any, Deque
+from dataclasses import dataclass
+
+
+@dataclass
+class TradeEvent:
+    timestamp: float
+    event_type: str  # "BUY" or "SELL"
+    mint: str
+    wallet: str
+    sol_amount: float
+    signature: str
+
+
+@dataclass
+class WindowTelemetry:
+    mint: str
+    window_seconds: float
+    n_buys_30s: int
+    n_sells_30s: int
+    n_distinct_wallets_30s: int
+    buy_sol_total_30s: float
+    buy_sol_median_30s: float
+    buy_sol_avg_30s: float
+    capital_density_sol: float
+    wallet_to_buy_ratio_30s: float
+    acceleration_ratio: float
+    estimated_market_cap_usd: float
+    passed_admission: bool
+    rejection_reason: Optional[str] = None
+
+
+CandidateCallbackType = Union[
+    Callable[[WindowTelemetry], None],
+    Callable[[WindowTelemetry], Awaitable[None]]
+]
+
+
+class SlidingWindowAggregator:
+    def __init__(
+        self,
+        window_seconds: float = 30.0,
+        min_buys: int = 22,
+        min_wallets: int = 8,
+        min_capital_density: float = 1.2,
+        min_sells: int = 1,
+        min_total_volume_sol: float = 1.0,
+        max_market_cap_usd: float = 50000.0,
+        on_candidate_qualified: Optional[CandidateCallbackType] = None
+    ):
+        self.window_seconds = window_seconds
+        self.min_buys = min_buys
+        self.min_wallets = min_wallets
+        self.min_capital_density = min_capital_density
+        self.min_sells = min_sells
+        self.min_total_volume_sol = min_total_volume_sol
+        self.max_market_cap_usd = max_market_cap_usd
+        self.on_candidate_qualified = on_candidate_qualified
+
+        # In-memory per-token trade history queue: {mint_address: deque([TradeEvent, ...])}
+        self.token_windows: Dict[str, Deque[TradeEvent]] = collections.defaultdict(collections.deque)
+
+    def record_trade(
+        self,
+        mint: str,
+        event_type: str,
+        wallet: str,
+        sol_amount: float,
+        signature: str,
+        market_cap_usd: float = 35000.0
+    ) -> WindowTelemetry:
+        """
+        Appends a trade event to the token's window, prunes stale entries, and calculates telemetry.
+        """
+        now = time.time()
+        trade = TradeEvent(
+            timestamp=now,
+            event_type=event_type.upper(),
+            mint=mint,
+            wallet=wallet,
+            sol_amount=sol_amount,
+            signature=signature
+        )
+
+        window = self.token_windows[mint]
+        window.append(trade)
+
+        # Prune transactions older than window_seconds (30s)
+        cutoff_time = now - self.window_seconds
+        while window and window[0].timestamp < cutoff_time:
+            window.popleft()
+
+        # Compute telemetry metrics
+        telemetry = self._compute_telemetry(mint, window, now, market_cap_usd)
+
+        # Check admission gates
+        if telemetry.passed_admission and self.on_candidate_qualified:
+            if asyncio.iscoroutinefunction(self.on_candidate_qualified):
+                asyncio.create_task(self.on_candidate_qualified(telemetry))
+            else:
+                self.on_candidate_qualified(telemetry)
+
+        return telemetry
+
+    def _compute_telemetry(
+        self,
+        mint: str,
+        window: Deque[TradeEvent],
+        now: float,
+        market_cap_usd: float
+    ) -> WindowTelemetry:
+        """
+        Calculates mathematical window telemetry and evaluates admission gate conditions.
+        """
+        buys: List[TradeEvent] = [t for t in window if t.event_type == "BUY"]
+        sells: List[TradeEvent] = [t for t in window if t.event_type == "SELL"]
+
+        n_buys = len(buys)
+        n_sells = len(sells)
+
+        wallets: Set[str] = {t.wallet for t in window}
+        n_distinct_wallets = len(wallets)
+
+        buy_amounts = [t.sol_amount for t in buys]
+        buy_sol_total = sum(buy_amounts) if buy_amounts else 0.0
+        total_volume_sol = sum(t.sol_amount for t in window)
+        buy_sol_avg = (buy_sol_total / n_buys) if n_buys > 0 else 0.0
+        buy_sol_median = statistics.median(buy_amounts) if buy_amounts else 0.0
+
+        # Capital density = Total SOL volume / Distinct Wallets
+        capital_density = (buy_sol_total / n_distinct_wallets) if n_distinct_wallets > 0 else 0.0
+
+        # Wallet dispersion ratio = Distinct Wallets / Total Buys
+        wallet_to_buy_ratio = (n_distinct_wallets / n_buys) if n_buys > 0 else 0.0
+
+        # Volume acceleration (recent 15s volume vs previous 15s volume)
+        midpoint_time = now - (self.window_seconds / 2.0)
+        recent_vol = sum(t.sol_amount for t in buys if t.timestamp >= midpoint_time)
+        older_vol = sum(t.sol_amount for t in buys if t.timestamp < midpoint_time)
+        acceleration = (recent_vol / older_vol) if older_vol > 0 else (1.0 if recent_vol > 0 else 0.0)
+
+        # Evaluate Hard Admission Gates
+        rejection_reasons = []
+        if n_buys < self.min_buys:
+            rejection_reasons.append(f"Buys {n_buys} < {self.min_buys}")
+        if n_sells < self.min_sells:
+            rejection_reasons.append(f"Sells {n_sells} < {self.min_sells}")
+        if total_volume_sol < self.min_total_volume_sol:
+            rejection_reasons.append(f"Volume {total_volume_sol:.2f} SOL < {self.min_total_volume_sol} SOL")
+        if n_distinct_wallets < self.min_wallets:
+            rejection_reasons.append(f"Wallets {n_distinct_wallets} < {self.min_wallets}")
+        if capital_density < self.min_capital_density:
+            rejection_reasons.append(f"Density {capital_density:.2f} SOL < {self.min_capital_density} SOL")
+        if market_cap_usd > self.max_market_cap_usd:
+            rejection_reasons.append(f"MC ${market_cap_usd:,.0f} > ${self.max_market_cap_usd:,.0f}")
+
+        passed = len(rejection_reasons) == 0
+        rejection_str = None if passed else " | ".join(rejection_reasons)
+
+        return WindowTelemetry(
+            mint=mint,
+            window_seconds=self.window_seconds,
+            n_buys_30s=n_buys,
+            n_sells_30s=n_sells,
+            n_distinct_wallets_30s=n_distinct_wallets,
+            buy_sol_total_30s=round(buy_sol_total, 4),
+            buy_sol_median_30s=round(buy_sol_median, 4),
+            buy_sol_avg_30s=round(buy_sol_avg, 4),
+            capital_density_sol=round(capital_density, 4),
+            wallet_to_buy_ratio_30s=round(wallet_to_buy_ratio, 4),
+            acceleration_ratio=round(acceleration, 2),
+            estimated_market_cap_usd=market_cap_usd,
+            passed_admission=passed,
+            rejection_reason=rejection_str
+        )
+
+    def prune_dormant_tokens(self, max_idle_seconds: float = 120.0):
+        """Removes tokens with no activity in the last max_idle_seconds to save memory."""
+        now = time.time()
+        dormant_mints = [
+            mint for mint, window in self.token_windows.items()
+            if not window or (now - window[-1].timestamp > max_idle_seconds)
+        ]
+        for mint in dormant_mints:
+            del self.token_windows[mint]
+
+
+# =====================================================================
+# Standalone Test Suite for Module 2
+# =====================================================================
+def run_test():
+    print("""
+    ###################################################################
+    #       HOODY BOT - MODULE 2: SLIDING WINDOW AGGREGATOR TEST      #
+    ###################################################################
+    """)
+
+    def on_qualified(telemetry: WindowTelemetry):
+        print(f"\n\033[92m[QUALIFIED ALPHA CANDIDATE DETECTED!]\033[0m")
+        print(f"  Mint: {telemetry.mint}")
+        print(f"  Metrics: Buys={telemetry.n_buys_30s} | Wallets={telemetry.n_distinct_wallets_30s} | Density={telemetry.capital_density_sol} SOL | Accel={telemetry.acceleration_ratio}x | MC=${telemetry.estimated_market_cap_usd:,.2f}")
+
+    aggregator = SlidingWindowAggregator(on_candidate_qualified=on_qualified)
+
+    # 1. Simulate Low-Activity Token (Should REJECT)
+    print("[TEST 1] Simulating Low Activity Token ($SLOWCOIN)...")
+    last_slow_telemetry: Optional[WindowTelemetry] = None
+    for i in range(10):
+        last_slow_telemetry = aggregator.record_trade(
+            mint="SLOWCOIN_MINT_1111",
+            event_type="BUY",
+            wallet=f"wallet_{i}",
+            sol_amount=0.05,
+            signature=f"sig_slow_{i}",
+            market_cap_usd=25000.0
+        )
+    if last_slow_telemetry is not None:
+        print(f"  Result: Passed={last_slow_telemetry.passed_admission} | Reason: {last_slow_telemetry.rejection_reason}")
+
+    # 2. Simulate High-Velocity Alpha Token (Should PASS)
+    print("\n[TEST 2] Simulating High Velocity Token ($ALPHA_TOKEN)...")
+    last_alpha_telemetry: Optional[WindowTelemetry] = None
+    for i in range(25):
+        # 25 buys from 12 distinct wallets with 1.5 SOL density
+        wallet_id = f"wallet_{i % 12}"
+        last_alpha_telemetry = aggregator.record_trade(
+            mint="ALPHA_TOKEN_MINT_2222",
+            event_type="BUY",
+            wallet=wallet_id,
+            sol_amount=0.8,
+            signature=f"sig_alpha_{i}",
+            market_cap_usd=42000.0
+        )
+    if last_alpha_telemetry is not None:
+        print(f"  Result: Passed={last_alpha_telemetry.passed_admission} | Buys={last_alpha_telemetry.n_buys_30s} | Wallets={last_alpha_telemetry.n_distinct_wallets_30s} | Density={last_alpha_telemetry.capital_density_sol} SOL")
+
+
+if __name__ == "__main__":
+    run_test()
+</file>
+
+<file path="module_3_signal_engine.py">
+"""
+HOODY Production Architecture - Module 3: Multi-Agent Signal Engine (5-Agent Suite)
+===================================================================================
+Description:
+  Comprehensive multi-strategy decision engine featuring 5 specialized agents:
+    1. FibAgent Fred (Pullback): Golden pocket 0.50-0.68 retracements with >=8 buys.
+    2. GridAgent Greg (Grid): Geometric EMA chop bands with >=12 buys.
+    3. MLAlphaModel (Velocity): Calibrated 8-Feature Random Forest (Threshold: 0.65).
+    4. WalletTracker Wally (Smart Money): Alpha wallet clustering & co-exit signals.
+    5. MicroScaler Max (Sub-$15k Scalper): Micro-cap 2x-4x bonding curve velocity with 90s TTL.
+    6. CombinedAgent Carl (Orchestrator): Synthesizes individual agents & consensus signals.
+
+Requirements:
+  pip install dataclasses
+"""
+
+import math
+import csv
+import json
+import os
+import time
+from collections import deque
+from typing import Dict, List, Optional, Any, Tuple, Set
+from dataclasses import dataclass, field
+
+MIN_POSITION_SIZE_SOL = 0.01
+MAX_POSITION_SIZE_SOL = 0.10
+QUICK_FLIP_DEFAULT_TTL_SECONDS = 300
+MICRO_SCALP_TTL_SECONDS = 90
+
+
+class StrategyAutoTuner:
+    """Apply conservative parameter changes after three losing outcomes."""
+
+    def __init__(self, json_path: str = "agent_strategy_audit.json", csv_path: str = "agent_strategy_audit.csv"):
+        self.json_path = json_path
+        self.csv_path = csv_path
+        self._outcomes: Dict[str, deque] = {}
+        self.audit_log: List[Dict[str, Any]] = self._load_audit()
+        self.baseline_parameters: Dict[str, Dict[str, Any]] = {}
+
+    def capture_baselines(self, agents: List[Any]) -> None:
+        self.baseline_parameters = {
+            agent.agent_id: {
+                key: value for key, value in vars(agent).items()
+                if key in {
+                    "golden_pocket_min", "golden_pocket_max", "ema_upper_bound",
+                    "threshold", "min_wallets", "ttl_seconds",
+                }
+            }
+            for agent in agents
+        }
+
+    def _load_audit(self) -> List[Dict[str, Any]]:
+        if not os.path.exists(self.json_path):
+            return []
+        try:
+            with open(self.json_path, "r", encoding="utf-8") as handle:
+                loaded = json.load(handle)
+            return loaded if isinstance(loaded, list) else []
+        except (OSError, json.JSONDecodeError):
+            return []
+
+    def record_outcome(self, agent: Any, won: bool, market_context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        outcomes = self._outcomes.setdefault(agent.agent_id, deque(maxlen=20))
+        outcomes.append(bool(won))
+        if len(outcomes) < 3 or sum(outcomes) / len(outcomes) >= 0.50:
+            return None
+
+        adjustment = self._adjust_agent(agent)
+        if adjustment is None:
+            return None
+        audit = {
+            "timestamp": time.time(),
+            "agent_id": agent.agent_id,
+            "agent_name": agent.name,
+            "parameter": adjustment[0],
+            "old_value": adjustment[1],
+            "new_value": adjustment[2],
+            "rolling_win_rate_pct": round(sum(outcomes) / len(outcomes) * 100.0, 2),
+            "sample_size": len(outcomes),
+            "rationale": (
+                f"Rolling win rate fell below 50% across {len(outcomes)} completed trades "
+                f"in the current window. Market context: {json.dumps(market_context, sort_keys=True)}. "
+                f"The parameter was tightened to reduce exposure to the observed losing regime."
+            ),
+        }
+        self.audit_log.append(audit)
+        self._persist_audit()
+        return audit
+
+    @staticmethod
+    def _adjust_agent(agent: Any) -> Optional[Tuple[str, Any, Any]]:
+        return None
+
+    def _persist_audit(self) -> None:
+        with open(self.json_path, "w", encoding="utf-8") as handle:
+            json.dump(self.audit_log, handle, indent=2)
+        fields = ["timestamp", "agent_id", "agent_name", "parameter", "old_value", "new_value", "rolling_win_rate_pct", "sample_size", "rationale"]
+        with open(self.csv_path, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(self.audit_log)
+
+
+class MaxEvidenceGatedReviewLoop:
+    """Persisted, bounded allocation review for Max's shadow-validation cohort."""
+
+    MIN_CLOSED_TRADES = 50
+    REVIEW_INTERVAL_TRADES = 10
+    POST_CHANGE_MIN_CLOSED_TRADES = 25
+    MIN_ALLOCATION_SOL = MIN_POSITION_SIZE_SOL
+    MAX_ALLOCATION_SOL = MAX_POSITION_SIZE_SOL
+    ALLOCATION_STEP_SOL = 0.01
+
+    def __init__(self, state_path: str = "max_strategy_review.json") -> None:
+        self.state_path = state_path
+        self.state = {
+            "policy_version": 1,
+            "allocation_sol": 0.05,
+            "last_reviewed_closed_trade_count": 0,
+            "reviews": [],
+        }
+        self._load()
+
+    @property
+    def allocation_sol(self) -> float:
+        return float(self.state["allocation_sol"])
+
+    @property
+    def policy_label(self) -> str:
+        return f"MAX_POLICY_V{int(self.state['policy_version'])}"
+
+    def review(self, outcomes: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        closed_trade_count = len(outcomes)
+        last_reviewed = int(self.state["last_reviewed_closed_trade_count"])
+        if closed_trade_count < self.MIN_CLOSED_TRADES:
+            return None
+        if closed_trade_count < last_reviewed + self.REVIEW_INTERVAL_TRADES:
+            return None
+
+        review_window = outcomes[-self.MIN_CLOSED_TRADES:]
+        pnl_values = [float(outcome["net_pnl_sol"]) for outcome in review_window]
+        mean_pnl = sum(pnl_values) / len(pnl_values)
+        win_rate = sum(pnl > 0.0 for pnl in pnl_values) / len(pnl_values)
+        old_allocation = self.allocation_sol
+        new_allocation = old_allocation
+        change_reason = (
+            "No allocation change: the 50-trade fee-aware mean net PnL is not "
+            "negative, so Max will not overfit to the low win rate."
+        )
+
+        if mean_pnl < 0.0 and old_allocation > self.MIN_ALLOCATION_SOL:
+            new_allocation = round(
+                max(self.MIN_ALLOCATION_SOL, old_allocation - self.ALLOCATION_STEP_SOL),
+                2,
+            )
+            change_reason = (
+                "Reduced paper allocation after a negative 50-trade fee-aware "
+                "mean net PnL. Entry gates, ranking, stops, take-profit targets, "
+                "and TTL remain locked."
+            )
+
+        changed = new_allocation != old_allocation
+        if changed:
+            self.state["allocation_sol"] = new_allocation
+            self.state["policy_version"] = int(self.state["policy_version"]) + 1
+
+        review = {
+            "timestamp": time.time(),
+            "policy": "EVIDENCE_GATED_AUTONOMOUS",
+            "policy_version": self.policy_label,
+            "closed_trade_count": closed_trade_count,
+            "review_window_trade_count": len(review_window),
+            "mean_net_pnl_sol": mean_pnl,
+            "win_rate_pct": win_rate * 100.0,
+            "parameter": "allocation_sol",
+            "old_value": old_allocation,
+            "new_value": new_allocation,
+            "changed": changed,
+            "rationale": change_reason,
+        }
+        self.state["last_reviewed_closed_trade_count"] = closed_trade_count
+        self.state["reviews"].append(review)
+        self.state["reviews"] = self.state["reviews"][-50:]
+        self._persist()
+        return review
+
+    def status(self, outcomes: List[Dict[str, Any]]) -> Dict[str, Any]:
+        active_version = self.policy_label
+        post_change = [
+            outcome for outcome in outcomes
+            if outcome.get("policy_label") == active_version
+        ]
+        latest_review = self.state["reviews"][-1] if self.state["reviews"] else None
+        comparison = "Awaiting a policy revision before post-change comparison."
+        if latest_review and latest_review["changed"]:
+            baseline_mean = float(latest_review["mean_net_pnl_sol"])
+            if len(post_change) < self.POST_CHANGE_MIN_CLOSED_TRADES:
+                comparison = (
+                    f"Awaiting {self.POST_CHANGE_MIN_CLOSED_TRADES - len(post_change)} more "
+                    "post-change closes before comparing profitability."
+                )
+            else:
+                post_mean = sum(float(item["net_pnl_sol"]) for item in post_change) / len(post_change)
+                comparison = (
+                    "Post-change fee-aware mean net PnL improved versus baseline."
+                    if post_mean > baseline_mean
+                    else "Post-change fee-aware mean net PnL has not improved versus baseline."
+                )
+        return {
+            "policy": "EVIDENCE_GATED_AUTONOMOUS",
+            "policy_version": active_version,
+            "allocation_sol": self.allocation_sol,
+            "minimum_closed_trades": self.MIN_CLOSED_TRADES,
+            "post_change_closed_trades": len(post_change),
+            "post_change_minimum_closed_trades": self.POST_CHANGE_MIN_CLOSED_TRADES,
+            "comparison_message": comparison,
+            "latest_review": latest_review,
+        }
+
+    def _load(self) -> None:
+        if not os.path.exists(self.state_path):
+            return
+        try:
+            with open(self.state_path, "r", encoding="utf-8") as handle:
+                persisted = json.load(handle)
+            if not isinstance(persisted, dict):
+                raise ValueError("review state must be an object")
+            self.state.update(persisted)
+            self.state["allocation_sol"] = min(
+                self.MAX_ALLOCATION_SOL,
+                max(self.MIN_ALLOCATION_SOL, float(self.state["allocation_sol"])),
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return
+
+    def _persist(self) -> None:
+        with open(self.state_path, "w", encoding="utf-8") as handle:
+            json.dump(self.state, handle, indent=2)
+
+
+@dataclass
+class AgentSignal:
+    agent_id: str
+    agent_name: str
+    strategy_type: str
+    action: str
+    confidence: float
+    weight: float
+    reason: str
+    suggested_allocation_pct: float
+    target_ttl_seconds: int = 300
+
+    @property
+    def recommended_position_size_sol(self) -> float:
+        """Scale the trade size by conviction while enforcing sprint bounds."""
+        conviction = min(1.0, max(0.0, self.confidence))
+        return MIN_POSITION_SIZE_SOL + (
+            MAX_POSITION_SIZE_SOL - MIN_POSITION_SIZE_SOL
+        ) * conviction
+
+    @property
+    def position_size_sol(self) -> float:
+        return self.recommended_position_size_sol
+
+
+@dataclass
+class ConsensusDecision:
+    mint: str
+    decision: str
+    consensus_score: float
+    threshold_required: float
+    passed_consensus: bool
+    triggering_agent: str
+    agent_signals: List[AgentSignal]
+    telemetry_snapshot: Dict[str, Any]
+    owning_agent_id: Optional[str] = None
+    timestamp: float = field(default_factory=time.time)
+
+
+class FibAgentFred:
+    """Fibonacci Golden Pocket Pullback Specialist (0.50 - 0.68)."""
+    def __init__(self, weight: float = 0.25, min_buys: int = 4, min_wallets: int = 3):
+        self.agent_id = "agent-fib"
+        self.name = "FibAgent Fred"
+        self.strategy_type = "FIB_PULLBACK"
+        self.weight = weight
+        self.min_buys = min_buys
+        self.min_wallets = min_wallets
+        self.golden_pocket_min = 0.50
+        self.golden_pocket_target = 0.618
+        self.golden_pocket_max = 0.68
+        self.swing_lookback_seconds = 60
+
+    def evaluate(self, current_price: float, swing_high: float, swing_low: float, telemetry: Dict[str, Any]) -> AgentSignal:
+        n_buys = telemetry.get("n_buys_30s", 0)
+        n_wallets = telemetry.get("n_distinct_wallets_30s", 0)
+
+        if n_buys < self.min_buys or n_wallets < self.min_wallets:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.30, self.weight, f"Sub-baseline: {n_buys} buys (<{self.min_buys})", 0.20, target_ttl_seconds=300)
+
+        if swing_high <= swing_low or swing_high <= 0:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.30, self.weight, "Insufficient swing range", 0.20, target_ttl_seconds=300)
+
+        retrace = (swing_high - current_price) / (swing_high - swing_low)
+
+        if self.golden_pocket_min <= retrace <= self.golden_pocket_max:
+            proximity = 1.0 - abs(retrace - self.golden_pocket_target)
+            wallet_boost = min(n_wallets / 15.0, 0.15)
+            confidence = min(0.72 + (proximity * 0.18) + wallet_boost, 0.95)
+            reason = f"Golden pocket retrace confirmed at {retrace:.3f} (target {self.golden_pocket_target}) with {n_wallets} wallets"
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "BUY", confidence, self.weight, reason, 0.30, target_ttl_seconds=QUICK_FLIP_DEFAULT_TTL_SECONDS)
+        elif retrace < self.golden_pocket_min:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.45, self.weight, f"Retrace {retrace:.2f} < {self.golden_pocket_min}", 0.20, target_ttl_seconds=300)
+        else:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "REJECT", 0.15, self.weight, f"Over-extended dump: retrace {retrace:.2f} > {self.golden_pocket_max}", 0.0, target_ttl_seconds=300)
+
+
+class GridAgentGreg:
+    """Grid Volatility & EMA Chop Specialist."""
+    def __init__(self, weight: float = 0.20, min_buys: int = 4, min_wallets: int = 3):
+        self.agent_id = "agent-grid"
+        self.name = "GridAgent Greg"
+        self.strategy_type = "GRID_CHOP"
+        self.weight = weight
+        self.min_buys = min_buys
+        self.min_wallets = min_wallets
+        self.lookback_seconds = 25
+        self.ema_upper_bound = 1.25
+
+    def evaluate(self, current_price: float, ema_fast: float, telemetry: Dict[str, Any]) -> AgentSignal:
+        n_buys = telemetry.get("n_buys_30s", 0)
+        n_wallets = telemetry.get("n_distinct_wallets_30s", 0)
+        accel = telemetry.get("acceleration_ratio", 1.0)
+
+        if n_buys < self.min_buys or n_wallets < self.min_wallets:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.35, self.weight, f"Sub-grid liquidity: {n_buys} buys (<{self.min_buys})", 0.20, target_ttl_seconds=240)
+
+        if ema_fast <= 0:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.40, self.weight, "EMA initializing", 0.20, target_ttl_seconds=240)
+
+        ratio_to_ema = current_price / ema_fast
+
+        if 0.98 <= ratio_to_ema <= self.ema_upper_bound and accel >= 0.75:
+            confidence = min(0.65 + (accel * 0.18), 0.90)
+            reason = f"Price {ratio_to_ema:.2f}x above EMA with volume acceleration ({accel:.2f}x)"
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "BUY", confidence, self.weight, reason, 0.25, target_ttl_seconds=QUICK_FLIP_DEFAULT_TTL_SECONDS)
+        elif ratio_to_ema > 1.25:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.50, self.weight, f"Overbought grid: {ratio_to_ema:.2f}x above EMA", 0.15, target_ttl_seconds=240)
+        else:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.35, self.weight, f"Below EMA baseline: {ratio_to_ema:.2f}x", 0.10, target_ttl_seconds=240)
+
+
+class MLAlphaModel:
+    """Calibrated 8-Feature Random Forest Machine Learning Model."""
+    def __init__(self, weight: float = 0.25, threshold: float = 0.58):
+        self.agent_id = "agent-ml"
+        self.name = "ML Alpha Model (RF-8Feat)"
+        self.strategy_type = "ML_VELOCITY"
+        self.weight = weight
+        self.threshold = threshold
+        self.lookback_seconds = 30
+        self.feature_count = 8
+
+        self.feature_weights = {
+            "entry_market_cap_usd": 0.190654,
+            "n_buys_30s": 0.141152,
+            "n_distinct_wallets_30s": 0.133779,
+            "capital_density_sol": 0.133013,
+            "buy_sol_total_30s": 0.132414,
+            "buy_sol_median_30s": 0.118891,
+            "wallet_to_buy_ratio_30s": 0.103994,
+            "acceleration_ratio": 0.046103,
+        }
+
+    def predict_probability(self, telemetry: Dict[str, Any]) -> Tuple[float, str]:
+        mc = telemetry.get("estimated_market_cap_usd", 35000.0)
+        buys = telemetry.get("n_buys_30s", 0)
+        wallets = telemetry.get("n_distinct_wallets_30s", 0)
+        density = telemetry.get("capital_density_sol", 0.0)
+        total_sol = telemetry.get("buy_sol_total_30s", 0.0)
+        median_sol = telemetry.get("buy_sol_median_30s", 0.0)
+        dispersion = telemetry.get("wallet_to_buy_ratio_30s", 0.0)
+        accel = telemetry.get("acceleration_ratio", 1.0)
+
+        s_mc = 1.0 if 15000 <= mc <= 50000 else (0.5 if mc < 75000 else 0.1)
+        s_buys = min(buys / 30.0, 1.0)
+        s_wallets = min(wallets / 15.0, 1.0)
+        s_density = min(density / 2.5, 1.0)
+        s_total_sol = min(total_sol / 20.0, 1.0)
+        s_median = min(median_sol / 0.5, 1.0)
+        s_dispersion = min(dispersion / 1.2, 1.0)
+        s_accel = min(accel / 1.5, 1.0)
+
+        weighted_score = (
+            s_mc * self.feature_weights["entry_market_cap_usd"] +
+            s_buys * self.feature_weights["n_buys_30s"] +
+            s_wallets * self.feature_weights["n_distinct_wallets_30s"] +
+            s_density * self.feature_weights["capital_density_sol"] +
+            s_total_sol * self.feature_weights["buy_sol_total_30s"] +
+            s_median * self.feature_weights["buy_sol_median_30s"] +
+            s_dispersion * self.feature_weights["wallet_to_buy_ratio_30s"] +
+            s_accel * self.feature_weights["acceleration_ratio"]
+        )
+
+        probability = 1.0 / (1.0 + math.exp(-6.0 * (weighted_score - 0.45)))
+        reason = f"Probability {probability:.4f} (Threshold: {self.threshold}) | Score: {weighted_score:.3f}"
+        return probability, reason
+
+    def evaluate(self, telemetry: Dict[str, Any]) -> AgentSignal:
+        prob, reason = self.predict_probability(telemetry)
+        action = "BUY" if prob >= self.threshold else "HOLD"
+        return AgentSignal(self.agent_id, self.name, self.strategy_type, action, prob, self.weight, reason, 0.35, target_ttl_seconds=300)
+
+
+class WalletTrackerWally:
+    """Smart Money & Alpha Wallet Clustering Specialist."""
+    def __init__(self, weight: float = 0.15):
+        self.agent_id = "agent-wally"
+        self.name = "WalletTracker Wally"
+        self.strategy_type = "WALLET_TRACKER"
+        self.weight = weight
+        self.cluster_window_seconds = 15
+        self.min_wallets = 2
+
+        self.alpha_wallets: Set[str] = {
+            "7xKXtg2CW87d97TXJSDnkmZ9182kdmZ129kmZ",
+            "4bWzEC9TKY92t57DtKxr9821kmZ9123891kmZ",
+            "9xPqR82kmZLkwp1923kmds98123kmds912389",
+            "3CdXjdw4PWnRebuCBXpj91283kmZ812938192",
+            "5f6SNigyZyMsPR1RmMaT91238912389123891"
+        }
+
+    def evaluate(self, recent_wallets: List[str], telemetry: Dict[str, Any]) -> AgentSignal:
+        matching_alpha_wallets = {
+            wallet
+            for wallet in recent_wallets
+            if wallet in self.alpha_wallets
+            or any(wallet.startswith(prefix) for prefix in ["ALPHA_W", "SMART_W"])
+        }
+        alpha_count = len(matching_alpha_wallets)
+
+        if alpha_count >= self.min_wallets:
+            confidence = min(0.85 + (alpha_count * 0.05), 0.98)
+            reason = f"🔥 Smart Money Cluster: {alpha_count} verified alpha wallets buying simultaneously!"
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "BUY", confidence, self.weight, reason, 0.35, target_ttl_seconds=QUICK_FLIP_DEFAULT_TTL_SECONDS)
+        else:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.30, self.weight, "Fewer than two tracked smart money wallets in the 15s cluster", 0.10, target_ttl_seconds=300)
+
+
+class MicroScalerMax:
+    """Sub-$15k Micro-Cap Early Curve Scalper (2x-4x Pump & Dump Front-Runner)."""
+    def __init__(self, weight: float = 0.15, max_mc_usd: float = 15000.0, min_rapid_buys: int = 4):
+        self.agent_id = "agent-max"
+        self.name = "MicroScaler Max"
+        self.strategy_type = "MICRO_SCALPER"
+        self.weight = weight
+        self.max_mc_usd = max_mc_usd
+        self.min_rapid_buys = min_rapid_buys
+        self.ttl_seconds = MICRO_SCALP_TTL_SECONDS
+
+    def evaluate(self, telemetry: Dict[str, Any]) -> AgentSignal:
+        mc = telemetry.get("estimated_market_cap_usd", 999999.0)
+        buys = telemetry.get("n_buys_30s", 0)
+        wallets = telemetry.get("n_distinct_wallets_30s", 0)
+        accel = telemetry.get("acceleration_ratio", 1.0)
+        density = telemetry.get("capital_density_sol", 0.0)
+
+        if mc > self.max_mc_usd:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.25, self.weight, f"MC ${mc:,.0f} > ${self.max_mc_usd:,.0f} micro-cap ceiling", 0.0, target_ttl_seconds=self.ttl_seconds)
+
+        if buys >= self.min_rapid_buys and wallets >= 3 and accel >= 1.0 and density >= 0.4:
+            confidence = min(0.75 + (buys / 30.0) * 0.15, 0.95)
+            reason = f"🚀 Micro-Cap Early Surge: ${mc:,.0f} MC with {buys} rapid buys, {wallets} wallets & {accel:.2f}x acceleration!"
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "BUY", confidence, self.weight, reason, 0.30, target_ttl_seconds=self.ttl_seconds)
+        else:
+            return AgentSignal(self.agent_id, self.name, self.strategy_type, "HOLD", 0.40, self.weight, f"Sub-$15k token lacks rapid burst: {buys} buys (<{self.min_rapid_buys})", 0.10, target_ttl_seconds=self.ttl_seconds)
+
+
+class CombinedAgentCarl:
+    """Master Multi-Agent Orchestrator synthesizing all 5 strategy agents."""
+    def __init__(self, consensus_threshold: float = 0.65):
+        self.consensus_threshold = consensus_threshold
+        self.fred = FibAgentFred(weight=0.25)
+        self.greg = GridAgentGreg(weight=0.20)
+        self.ml_model = MLAlphaModel(weight=0.25, threshold=0.58)
+        self.wally = WalletTrackerWally(weight=0.15)
+        self.max_scalper = MicroScalerMax(weight=0.15)
+        self.auto_tuner = StrategyAutoTuner()
+        self.auto_tuner.capture_baselines([
+            self.fred, self.greg, self.ml_model, self.wally, self.max_scalper
+        ])
+
+    def record_trade_outcome(self, agent_id: str, won: bool, market_context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        agent = next((candidate for candidate in [self.fred, self.greg, self.ml_model, self.wally, self.max_scalper] if candidate.agent_id == agent_id), None)
+        return self.auto_tuner.record_outcome(agent, won, market_context) if agent else None
+
+    def recent_strategy_adjustments(self, limit: int = 20) -> List[Dict[str, Any]]:
+        return self.auto_tuner.audit_log[-limit:]
+
+    def evaluate_candidate(
+        self,
+        mint: str,
+        telemetry: Dict[str, Any],
+        current_price: float,
+        swing_high: float,
+        swing_low: float,
+        ema_fast: float,
+        recent_wallets: Optional[List[str]] = None
+    ) -> ConsensusDecision:
+        wallets_list = recent_wallets or []
+
+        sig_fred = self.fred.evaluate(current_price, swing_high, swing_low, telemetry)
+        sig_greg = self.greg.evaluate(current_price, ema_fast, telemetry)
+        sig_ml = self.ml_model.evaluate(telemetry)
+        sig_wally = self.wally.evaluate(wallets_list, telemetry)
+        sig_max = self.max_scalper.evaluate(telemetry)
+
+        signals = [sig_fred, sig_greg, sig_ml, sig_wally, sig_max]
+
+        total_weight = sum(s.weight for s in signals)
+        weighted_sum = sum((s.confidence if s.action == "BUY" else (s.confidence * 0.35 if s.action == "HOLD" else 0.0)) * s.weight for s in signals)
+        consensus_score = (weighted_sum / total_weight) if total_weight > 0 else 0.0
+
+        trigger_source = "CARL_CONSENSUS"
+        passed_consensus = False
+        decision = "HOLD"
+
+        if consensus_score >= self.consensus_threshold and (sig_ml.action == "BUY" or sig_max.action == "BUY"):
+            decision = "BUY"
+            trigger_source = "CARL_CONSENSUS"
+            passed_consensus = True
+        elif sig_wally.action == "BUY" and sig_wally.confidence >= 0.85:
+            decision = "BUY"
+            trigger_source = "WALLY_SMART_MONEY"
+            passed_consensus = True
+        elif sig_max.action == "BUY" and sig_max.confidence >= 0.82:
+            decision = "BUY"
+            trigger_source = "MAX_MICRO_SCALP"
+            passed_consensus = True
+        elif sig_fred.action == "BUY" and sig_fred.confidence >= 0.88:
+            decision = "BUY"
+            trigger_source = "FRED_STANDALONE"
+            passed_consensus = True
+        elif sig_greg.action == "BUY" and sig_greg.confidence >= 0.85:
+            decision = "BUY"
+            trigger_source = "GREG_STANDALONE"
+            passed_consensus = True
+
+        owning_agent_id = None
+        if decision == "BUY":
+            buy_signals = [signal for signal in signals if signal.action == "BUY"]
+            if buy_signals:
+                owning_agent_id = max(
+                    buy_signals,
+                    key=lambda signal: signal.confidence * signal.weight,
+                ).agent_id
+
+        return ConsensusDecision(
+            mint=mint,
+            decision=decision,
+            consensus_score=round(consensus_score, 4),
+            threshold_required=self.consensus_threshold,
+            passed_consensus=passed_consensus,
+            triggering_agent=trigger_source,
+            agent_signals=signals,
+            telemetry_snapshot=telemetry,
+            owning_agent_id=owning_agent_id,
+        )
+</file>
+
+<file path="module_4_lifecycle_execution.py">
+"""Five-agent sub-portfolio lifecycle execution guard.
+
+The guard is a paper-execution boundary. Each agent owns an independent
+1.0 SOL pool, and all fills settle against that pool so agents compound
+standalone rather than sharing a global cash balance.
+"""
+
+import inspect
+import time
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
+
+
+AGENT_DEFINITIONS = (
+    ("agent-fib", "FibAgent Fred"),
+    ("agent-grid", "GridAgent Greg"),
+    ("agent-ml", "ML Alpha Model"),
+    ("agent-wally", "WalletTracker Wally"),
+    ("agent-max", "MicroScaler Max"),
+)
+DEFAULT_ALLOCATION_SOL = 1.0
+MIN_POSITION_SIZE_SOL = 0.01
+MAX_POSITION_SIZE_SOL = 0.10
+DEFAULT_POSITION_SIZE_SOL = 0.05
+MAX_COMPETITION_TRADES = 10
+MAX_HOLDING_SECONDS = 14400
+HARD_STOP_LOSS_PCT = -0.20
+TP_RUNG_1_MULTIPLE = 2.0
+TP_RUNG_1_ALLOCATION = 0.50
+TP_RUNG_2_MULTIPLE = 5.0
+TP_RUNG_2_ALLOCATION = 0.30
+TRAILING_STOP_PCT = 0.15
+RAYDIUM_TRAILING_STOP_PCT = 0.20
+MICRO_SCALP_TTL_SECONDS = 90
+STANDARD_TTL_SECONDS = 300
+EXECUTION_LATENCY_MS = 250
+PRIORITY_FEE_SOL = 0.002
+
+
+@dataclass
+class TradeRung:
+    rung_index: int
+    target_multiple: float
+    size_allocation: float
+    executed: bool = False
+    execution_price: Optional[float] = None
+    executed_at: Optional[float] = None
+
+
+@dataclass
+class Position:
+    position_id: str
+    mint: str
+    agent_id: str
+    strategy_source: str
+    raw_signal_price: float
+    effective_entry_price: float
+    entry_market_cap_usd: float
+    position_size_sol: float
+    total_tokens: float
+    remaining_tokens: float
+    highest_price_seen: float
+    lowest_price_seen: float
+    entry_timestamp: float
+    max_ttl_seconds: int
+    status: str
+    rungs: List[TradeRung]
+    hard_stop_loss_pct: float = HARD_STOP_LOSS_PCT
+    trailing_stop_pct: float = TRAILING_STOP_PCT
+    tp1_breached: bool = False
+    tp2_breached: bool = False
+    is_outlier_runner: bool = False
+    migrated_to_raydium: bool = False
+    accumulated_fees_sol: float = PRIORITY_FEE_SOL
+    realized_pnl_sol: float = 0.0
+    exit_price: Optional[float] = None
+    exit_timestamp: Optional[float] = None
+    exit_reason: Optional[str] = None
+
+
+@dataclass
+class AgentPortfolioState:
+    agent_id: str
+    agent_name: str
+    initial_balance_sol: float = DEFAULT_ALLOCATION_SOL
+    liquid_balance_sol: float = DEFAULT_ALLOCATION_SOL
+    realized_pnl_sol: float = 0.0
+    total_trades_count: int = 0
+    winning_trades_count: int = 0
+    losing_trades_count: int = 0
+    outlier_runners_count: int = 0
+    trades_completed: int = 0
+    is_sprint_complete: bool = False
+    open_positions: Dict[str, Position] = field(default_factory=dict)
+
+    @property
+    def total_equity_sol(self) -> float:
+        return self.liquid_balance_sol + sum(
+            position.position_size_sol for position in self.open_positions.values()
+        )
+
+    @property
+    def win_rate_pct(self) -> float:
+        if self.total_trades_count == 0:
+            return 0.0
+        return self.winning_trades_count / self.total_trades_count * 100.0
+
+    @property
+    def roi_pct(self) -> float:
+        if self.initial_balance_sol == 0:
+            return 0.0
+        return self.realized_pnl_sol / self.initial_balance_sol * 100.0
+
+
+@dataclass
+class GlobalPortfolioState:
+    agent_portfolios: Dict[str, AgentPortfolioState] = field(default_factory=dict)
+    shadow_mode: bool = True
+
+    @property
+    def initial_balance_sol(self) -> float:
+        return sum(agent.initial_balance_sol for agent in self.agent_portfolios.values())
+
+    @property
+    def liquid_balance_sol(self) -> float:
+        return sum(agent.liquid_balance_sol for agent in self.agent_portfolios.values())
+
+    @property
+    def total_equity_sol(self) -> float:
+        return sum(agent.total_equity_sol for agent in self.agent_portfolios.values())
+
+    @property
+    def realized_pnl_sol(self) -> float:
+        return sum(agent.realized_pnl_sol for agent in self.agent_portfolios.values())
+
+    @property
+    def total_trades_count(self) -> int:
+        return sum(agent.total_trades_count for agent in self.agent_portfolios.values())
+
+    @property
+    def winning_trades_count(self) -> int:
+        return sum(agent.winning_trades_count for agent in self.agent_portfolios.values())
+
+    @property
+    def losing_trades_count(self) -> int:
+        return sum(agent.losing_trades_count for agent in self.agent_portfolios.values())
+
+    @property
+    def outlier_runners_count(self) -> int:
+        return sum(agent.outlier_runners_count for agent in self.agent_portfolios.values())
+
+    @property
+    def open_positions(self) -> Dict[str, Position]:
+        return {
+            mint: position
+            for agent in self.agent_portfolios.values()
+            for mint, position in agent.open_positions.items()
+        }
+
+    @property
+    def win_rate_pct(self) -> float:
+        if self.total_trades_count == 0:
+            return 0.0
+        return self.winning_trades_count / self.total_trades_count * 100.0
+
+
+LifecycleCallbackType = Union[
+    Callable[[str, Position, Dict[str, Any]], None],
+    Callable[[str, Position, Dict[str, Any]], Awaitable[None]],
+]
+
+
+class LifecycleExecutionGuard:
+    """Apply deterministic lifecycle rules to five isolated agent pools."""
+
+    def __init__(
+        self,
+        allocation_per_agent_sol: float = DEFAULT_ALLOCATION_SOL,
+        base_position_size_sol: float = DEFAULT_POSITION_SIZE_SOL,
+        shadow_mode: bool = True,
+        simulated_latency_ms: int = EXECUTION_LATENCY_MS,
+        simulated_priority_fee_sol: float = PRIORITY_FEE_SOL,
+        on_lifecycle_event: Optional[LifecycleCallbackType] = None,
+        initial_balance_sol: Optional[float] = None,
+    ) -> None:
+        del initial_balance_sol
+        if allocation_per_agent_sol != DEFAULT_ALLOCATION_SOL:
+            raise ValueError("The five-agent architecture requires 1.0 SOL per agent")
+        if base_position_size_sol <= 0:
+            raise ValueError("base_position_size_sol must be positive")
+
+        self.shadow_mode = shadow_mode
+        self.base_position_size_sol = min(
+            MAX_POSITION_SIZE_SOL,
+            max(MIN_POSITION_SIZE_SOL, DEFAULT_POSITION_SIZE_SOL),
+        )
+        self.simulated_latency_ms = simulated_latency_ms
+        self.simulated_priority_fee_sol = simulated_priority_fee_sol
+        self.on_lifecycle_event = on_lifecycle_event
+        self._position_sequence = 0
+        self.portfolio = GlobalPortfolioState(
+            shadow_mode=shadow_mode,
+            agent_portfolios={
+                agent_id: AgentPortfolioState(agent_id=agent_id, agent_name=agent_name)
+                for agent_id, agent_name in AGENT_DEFINITIONS
+            },
+        )
+
+    def _execution_delay(self) -> None:
+        time.sleep(self.simulated_latency_ms / 1000.0)
+
+    @staticmethod
+    def _entry_slippage(market_cap_usd: float) -> float:
+        return 0.025 if market_cap_usd <= 15000.0 else 0.015
+
+    @staticmethod
+    def _exit_slippage(market_cap_usd: float) -> float:
+        return 0.025 if market_cap_usd <= 15000.0 else 0.015
+
+    def open_position(
+        self,
+        mint: str,
+        signal_price: float,
+        entry_market_cap_usd: float,
+        agent_id: str = "agent-ml",
+        strategy_source: str = "ML_ALPHA",
+        ttl_seconds: int = STANDARD_TTL_SECONDS,
+        allocation_sol: Optional[float] = None,
+        conviction: float = 0.65,
+    ) -> Optional[Position]:
+        agent = self.portfolio.agent_portfolios.get(agent_id)
+        if agent is None or signal_price <= 0 or entry_market_cap_usd < 0:
+            return None
+        if mint in agent.open_positions:
+            return None
+        if agent.is_sprint_complete or agent.trades_completed >= MAX_COMPETITION_TRADES:
+            agent.is_sprint_complete = not agent.open_positions
+            return None
+
+        normalized_conviction = min(1.0, max(0.0, conviction))
+        conviction_size = MIN_POSITION_SIZE_SOL + (
+            MAX_POSITION_SIZE_SOL - MIN_POSITION_SIZE_SOL
+        ) * normalized_conviction
+        size_sol = conviction_size if allocation_sol is None else allocation_sol
+        size_sol = min(MAX_POSITION_SIZE_SOL, max(MIN_POSITION_SIZE_SOL, size_sol))
+        if size_sol <= 0 or agent.liquid_balance_sol < size_sol + self.simulated_priority_fee_sol:
+            return None
+
+        self._execution_delay()
+        entry_slippage = self._entry_slippage(entry_market_cap_usd)
+        effective_entry_price = signal_price * (1.0 + entry_slippage)
+        now = time.time()
+        self._position_sequence += 1
+        position = Position(
+            position_id=f"POS-{mint[:6]}-{self._position_sequence}",
+            mint=mint,
+            agent_id=agent_id,
+            strategy_source=strategy_source,
+            raw_signal_price=signal_price,
+            effective_entry_price=effective_entry_price,
+            entry_market_cap_usd=entry_market_cap_usd,
+            position_size_sol=size_sol,
+            total_tokens=size_sol / effective_entry_price,
+            remaining_tokens=size_sol / effective_entry_price,
+            highest_price_seen=effective_entry_price,
+            lowest_price_seen=effective_entry_price,
+            entry_timestamp=now,
+            max_ttl_seconds=ttl_seconds,
+            status="OPEN",
+            rungs=[
+                TradeRung(1, TP_RUNG_1_MULTIPLE, TP_RUNG_1_ALLOCATION),
+                TradeRung(2, TP_RUNG_2_MULTIPLE, TP_RUNG_2_ALLOCATION),
+            ],
+            accumulated_fees_sol=self.simulated_priority_fee_sol,
+        )
+        agent.liquid_balance_sol -= size_sol + self.simulated_priority_fee_sol
+        agent.open_positions[mint] = position
+        self._emit_event("POSITION_OPENED", position, {"agent_id": agent_id})
+        return position
+
+    def update_price_tick(
+        self,
+        mint: str,
+        current_price: float,
+        migrated_to_raydium: bool = False,
+    ) -> Optional[Position]:
+        position = self.portfolio.open_positions.get(mint)
+        if position is None or current_price <= 0:
+            return None
+        agent = self.portfolio.agent_portfolios[position.agent_id]
+        now = time.time()
+        effective_price = current_price * (1.0 - self._exit_slippage(position.entry_market_cap_usd))
+        position.highest_price_seen = max(position.highest_price_seen, effective_price)
+        position.lowest_price_seen = min(position.lowest_price_seen, effective_price)
+        position.migrated_to_raydium |= migrated_to_raydium
+        elapsed = now - position.entry_timestamp
+        multiple = effective_price / position.effective_entry_price
+        pnl_pct = multiple - 1.0
+
+        if elapsed >= MAX_HOLDING_SECONDS:
+            self._close_full_position(position, agent, effective_price, "4H_MAX", "CLOSED_4H_MAX")
+            return position
+        if not position.tp1_breached and pnl_pct <= HARD_STOP_LOSS_PCT:
+            self._close_full_position(position, agent, effective_price, "HARD_STOP_LOSS", "CLOSED_STOP_LOSS")
+            return position
+        if not position.tp1_breached and elapsed >= position.max_ttl_seconds:
+            self._close_full_position(position, agent, effective_price, "TTL_EXPIRED", "CLOSED_TTL_EXPIRED")
+            return position
+
+        for rung in position.rungs:
+            if rung.executed or multiple < rung.target_multiple:
+                continue
+            self._execute_partial_sale(position, agent, rung, effective_price, now, multiple)
+
+        if position.tp1_breached and position.remaining_tokens > 0:
+            allowed_drop = RAYDIUM_TRAILING_STOP_PCT if position.migrated_to_raydium else TRAILING_STOP_PCT
+            drop_from_peak = (position.highest_price_seen - effective_price) / position.highest_price_seen
+            if drop_from_peak >= allowed_drop:
+                self._close_full_position(position, agent, effective_price, "TRAILING_STOP", "CLOSED_TRAILING_STOP")
+        return position
+
+    def _execute_partial_sale(
+        self,
+        position: Position,
+        agent: AgentPortfolioState,
+        rung: TradeRung,
+        market_price: float,
+        now: float,
+        multiple: float,
+    ) -> None:
+        self._execution_delay()
+        tokens_sold = min(position.total_tokens * rung.size_allocation, position.remaining_tokens)
+        net_proceeds = tokens_sold * market_price - self.simulated_priority_fee_sol
+        rung.executed = True
+        rung.execution_price = market_price
+        rung.executed_at = now
+        position.remaining_tokens -= tokens_sold
+        position.realized_pnl_sol += net_proceeds
+        position.accumulated_fees_sol += self.simulated_priority_fee_sol
+        agent.liquid_balance_sol += net_proceeds
+        if rung.rung_index == 1:
+            position.tp1_breached = True
+        elif rung.rung_index == 2:
+            position.tp2_breached = True
+            position.is_outlier_runner = True
+            position.status = "OUTLIER_RUNNER"
+            agent.outlier_runners_count += 1
+        self._emit_event(
+            f"TP_RUNG_{rung.rung_index}",
+            position,
+            {"multiple": multiple, "sol_recovered": net_proceeds, "agent_id": position.agent_id},
+        )
+
+    def _close_full_position(
+        self,
+        position: Position,
+        agent: AgentPortfolioState,
+        exit_price: float,
+        reason: str,
+        status: str,
+    ) -> None:
+        self._execution_delay()
+        net_proceeds = position.remaining_tokens * exit_price - self.simulated_priority_fee_sol
+        position.remaining_tokens = 0.0
+        position.status = status
+        position.exit_price = exit_price
+        position.exit_timestamp = time.time()
+        position.exit_reason = reason
+        position.accumulated_fees_sol += self.simulated_priority_fee_sol
+        position.realized_pnl_sol += net_proceeds
+        net_trade_pnl = position.realized_pnl_sol - position.position_size_sol - self.simulated_priority_fee_sol
+        agent.liquid_balance_sol += net_proceeds
+        agent.realized_pnl_sol += net_trade_pnl
+        if net_trade_pnl > 0:
+            agent.winning_trades_count += 1
+        else:
+            agent.losing_trades_count += 1
+        agent.total_trades_count += 1
+        agent.trades_completed += 1
+        agent.open_positions.pop(position.mint, None)
+        agent.is_sprint_complete = (
+            agent.trades_completed >= MAX_COMPETITION_TRADES
+            and not agent.open_positions
+        )
+        self._emit_event(
+            "POSITION_CLOSED",
+            position,
+            {"exit_price": exit_price, "net_trade_pnl_sol": net_trade_pnl, "reason": reason, "agent_id": position.agent_id},
+        )
+
+    def _emit_event(self, event_name: str, position: Position, data: Dict[str, Any]) -> None:
+        if self.on_lifecycle_event is None:
+            return
+        try:
+            result = self.on_lifecycle_event(event_name, position, data)
+            if inspect.isawaitable(result):
+                try:
+                    import asyncio
+                    asyncio.get_running_loop().create_task(result)
+                except RuntimeError:
+                    result.close()
+        except Exception:
+            pass
+</file>
+
+</files>
