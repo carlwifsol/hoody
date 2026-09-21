@@ -1,1 +1,0 @@
-"""Accounting and ledger module."""

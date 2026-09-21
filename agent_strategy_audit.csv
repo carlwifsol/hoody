@@ -1,0 +1,2 @@
+timestamp,agent_id,agent_name,parameter,old_value,new_value,rolling_win_rate_pct,sample_size,rationale
+1788545787.3999352,agent-fib,FibAgent Fred,golden_pocket,"[0.5, 0.65]","[0.56, 0.64]",0.0,3,"Rolling win rate fell below 50% across 3 completed trades in the current window. Market context: {""two_sided_volume"": true}. The parameter was tightened to reduce exposure to the observed losing regime."

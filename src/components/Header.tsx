@@ -24,12 +24,14 @@ import {
   Wallet,
   Volume2,
   VolumeX,
+  HelpCircle,
+  BookOpen,
 } from 'lucide-react';
 import { PortfolioState, WalletSecurityStatus } from '../types';
 import { WalletSecurityModal } from './WalletSecurityModal';
 import { soundEffects } from '../services/SoundEffectService';
 
-interface HeaderProps {
+export interface HeaderProps {
   portfolio: PortfolioState;
   activeTab: string;
   setActiveTab: (tab: string) => void;
@@ -45,6 +47,7 @@ interface HeaderProps {
   isWalletModalOpen?: boolean;
   onOpenWalletSecurity?: () => void;
   onCloseWalletSecurity?: () => void;
+  onOpenTutorial?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -63,6 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
   isWalletModalOpen: externalIsWalletModalOpen,
   onOpenWalletSecurity,
   onCloseWalletSecurity,
+  onOpenTutorial,
 }) => {
   const [internalWalletModalOpen, setInternalWalletModalOpen] = useState(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState(soundEffects.getEnabled());
@@ -72,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
   const isWalletModalOpen = externalIsWalletModalOpen !== undefined ? externalIsWalletModalOpen : internalWalletModalOpen;
   const handleOpenWalletModal = onOpenWalletSecurity || (() => setInternalWalletModalOpen(true));
   const handleCloseWalletModal = onCloseWalletSecurity || (() => setInternalWalletModalOpen(false));
-  const totalEquity = portfolio.liquid_balance_sol + 0.1; // active positions footprint
+  const totalEquity = portfolio.liquid_balance_sol + 0.1;
   const equityUsd = totalEquity * portfolio.sol_price_usd;
 
   const handleToggleSound = () => {
@@ -89,10 +93,6 @@ export const Header: React.FC<HeaderProps> = ({
     soundEffects.setVolume(newVol);
   };
 
-  const handleTestChime = () => {
-    soundEffects.playTakeProfit();
-  };
-
   const handleNavClick = (tabId: string) => {
     soundEffects.playUiClick();
     setActiveTab(tabId);
@@ -103,198 +103,103 @@ export const Header: React.FC<HeaderProps> = ({
   const reserveAdequacy = walletSecurity?.reserveAdequacy ?? (botBalanceSol >= 0.15 ? 'HEALTHY' : 'LOW');
 
   const navItems = [
-    { id: 'cockpit', label: 'Live Cockpit', icon: Activity, badge: 'LIVE' },
-    { id: 'agents', label: 'Agents Hub', icon: Bot, badge: 'Multi-Agent' },
-    { id: 'backtest', label: 'Strategy Backtest', icon: Play },
-    { id: 'stream', label: 'Solana WS Stream', icon: Radio, badge: '38ms' },
-    { id: 'ai_copilot', label: 'AI Quant Copilot', icon: Sparkles, badge: 'Gemini' },
-    { id: 'search_grounding', label: 'Search Intel', icon: Globe, badge: 'Grounding' },
-    { id: 'positions', label: 'Positions & TP Ladder', icon: TrendingUp, count: openPositionsCount },
-    { id: 'ml_ranker', label: 'ML Alpha Model', icon: Cpu, badge: 'RF-8F' },
-    { id: 'gates', label: 'Admission Gates', icon: Shield },
-    { id: 'milestones', label: 'Milestone Roadmap', icon: Layers, badge: 'Phase 3' },
-    { id: 'ledger', label: 'Execution Ledger', icon: FileText },
+    { id: 'cockpit', label: 'MicroScaler Max', icon: Activity, badge: 'SHADOW' },
   ];
 
   return (
     <header className="border-b border-white/10 bg-[#090d1a]/95 backdrop-blur sticky top-0 z-40">
-      {/* Top Banner / Ticker */}
-      <div className="px-4 py-2 border-b border-white/5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-4 text-slate-400">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+      {/* Top Utility Bar */}
+      <div className="px-4 py-1.5 bg-black/40 border-b border-white/5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
+            <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+            <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] font-bold tracking-wider text-emerald-300">
+              SOLANA (PUMP/RAYDIUM)
             </span>
-            <span className="font-semibold text-emerald-400 tracking-wider">SOLANA MAINNET</span>
-            <span className="text-slate-500 font-mono">slot #439,198,241</span>
           </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 text-slate-400 border-l border-white/10 pl-4">
-            <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
-            <span>PumpSwap / Raydium Stream: <strong className="text-slate-200">2.0s Active</strong></span>
-          </div>
+          <span className="text-slate-600">|</span>
 
-          <div className="hidden md:flex items-center gap-1.5 text-slate-400 border-l border-white/10 pl-4">
-            <Zap className="w-3.5 h-3.5 text-yellow-400" />
-            <span>RPC Latency: <strong className="text-slate-200">38ms</strong></span>
+          <div
+            onClick={handleOpenWalletModal}
+            className="flex items-center gap-1.5 text-slate-300 hover:text-cyan-300 transition-colors cursor-pointer"
+            title="Click to view Keypair Security Guard"
+          >
+            <Wallet className="w-3 h-3 text-cyan-400" />
+            <span>Vault:</span>
+            <span className="font-mono text-cyan-400 font-bold">
+              {walletSecurity?.publicKeyMasked || `${portfolio.liquid_balance_sol.toFixed(2)} SOL`}
+            </span>
           </div>
         </div>
 
-        {/* Action Controls & Wallet Security Indicator */}
-        <div className="flex items-center gap-2 sm:gap-3 relative">
-          {/* Wallet Security Indicator */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Interactive Guide / Tutorial Button */}
+          {onOpenTutorial && (
+            <button
+              onClick={() => {
+                soundEffects.playUiClick();
+                onOpenTutorial();
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-bold transition-all shadow-[0_0_10px_rgba(0,240,255,0.15)] cursor-pointer"
+              title="Start Interactive Walkthrough"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Guide (?)</span>
+            </button>
+          )}
+
+          {/* Bot Bridge Status */}
           <button
-            id="open-wallet-security-btn"
-            onClick={handleOpenWalletModal}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border transition-all cursor-pointer ${
-              isKeypairLoaded
-                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40 hover:bg-emerald-900/60 shadow-[0_0_10px_rgba(16,185,129,0.15)]'
-                : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700'
+            onClick={() => {
+              soundEffects.playUiClick();
+              if (onOpenBridge) onOpenBridge();
+            }}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs transition-colors cursor-pointer border ${
+              bridgeConnected
+                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40 hover:bg-emerald-900'
+                : 'bg-rose-950/80 text-rose-300 border-rose-500/40 hover:bg-rose-900'
             }`}
-            title="Bot Wallet Security & Keypair Reserve Audit"
           >
-            {isKeypairLoaded ? (
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <Lock className="w-3.5 h-3.5 text-cyan-400" />
-            )}
-            <span className="hidden sm:inline">Wallet:</span>
-            <span className="font-mono text-slate-100 font-bold">{botBalanceSol.toFixed(3)} SOL</span>
             <span
-              className={`w-2 h-2 rounded-full ${
-                isKeypairLoaded
-                  ? 'bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.8)]'
-                  : reserveAdequacy === 'HEALTHY'
-                  ? 'bg-cyan-400'
-                  : 'bg-amber-400'
+              className={`w-1.5 h-1.5 rounded-full ${
+                bridgeConnected ? 'bg-emerald-400' : 'bg-rose-400'
               }`}
             />
+            <span>Bot Bridge: {bridgeConnected ? 'ONLINE' : 'OFFLINE'}</span>
           </button>
 
-          {onOpenNotifications && (
-            <button
-              id="open-notifications-btn"
-              onClick={onOpenNotifications}
-              className="relative flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs transition-colors cursor-pointer"
-              title="Telemetry Alerts & Dispatcher"
-            >
-              <Bell className={`w-3.5 h-3.5 ${unreadNotificationCount > 0 ? 'text-cyan-400 animate-bounce' : 'text-slate-400'}`} />
-              <span className="hidden sm:inline">Alerts</span>
-              {unreadNotificationCount > 0 && (
-                <span className="flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full text-[9px] font-extrabold bg-cyan-500 text-black font-mono">
-                  {unreadNotificationCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {onOpenBridge && (
-            <button
-              id="open-bridge-btn"
-              onClick={onOpenBridge}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border transition-all cursor-pointer ${
-                bridgeConnected
-                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/50 hover:bg-emerald-900/60 shadow-[0_0_10px_rgba(16,185,129,0.2)]'
-                  : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700'
-              }`}
-              title="Python Bot Telemetry Bridge (live_main.py)"
-            >
-              <Radio className={`w-3.5 h-3.5 ${bridgeConnected ? 'text-emerald-400 animate-pulse' : 'text-slate-400'}`} />
-              <span className="hidden sm:inline">Bot Bridge</span>
-              <span className={`w-2 h-2 rounded-full ${bridgeConnected ? 'bg-emerald-400' : 'bg-slate-500'}`} />
-            </button>
-          )}
-
-          {/* Dopamine Sound FX Synthesizer Control */}
-          <div className="relative">
-            <button
-              id="toggle-audio-sfx-btn"
-              onClick={handleToggleSound}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setIsAudioPanelOpen(!isAudioPanelOpen);
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border transition-all cursor-pointer ${
-                isSoundEnabled
-                  ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40 hover:bg-cyan-900/80 shadow-[0_0_10px_rgba(6,182,212,0.15)]'
-                  : 'bg-slate-800/80 hover:bg-slate-700 text-slate-400 border-slate-700'
-              }`}
-              title={isSoundEnabled ? 'Audio Feedback Active (Click to Mute, Right-Click for Volume)' : 'Audio Feedback Muted (Click to Enable Harmonic Sounds)'}
-            >
-              {isSoundEnabled ? (
-                <Volume2 className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
-              ) : (
-                <VolumeX className="w-3.5 h-3.5 text-slate-400" />
-              )}
-              <span className="hidden sm:inline">Audio</span>
-            </button>
-
-            {/* Micro Volume / Audio Settings Slider Dropdown */}
-            {isAudioPanelOpen && (
-              <div
-                className="absolute right-0 top-full mt-2 w-52 bg-[#0d1424] border border-cyan-500/40 rounded-xl p-3 shadow-2xl z-50 flex flex-col gap-2.5 animate-in fade-in zoom-in-95 duration-150"
-              >
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
-                  <span className="flex items-center gap-1 text-cyan-300">
-                    <Volume2 className="w-3.5 h-3.5" /> Harmonic Audio FX
-                  </span>
-                  <span className="font-mono text-xs">{Math.round(soundVolume * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={soundVolume}
-                  onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-                />
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-                  <button
-                    onClick={handleTestChime}
-                    className="text-[10px] font-bold text-cyan-300 hover:text-cyan-200 bg-cyan-950/80 hover:bg-cyan-900 px-2 py-1 rounded border border-cyan-600/40 transition-colors cursor-pointer"
-                  >
-                    ♫ Test Harmonic Chime
-                  </button>
-                  <button
-                    onClick={() => setIsAudioPanelOpen(false)}
-                    className="text-[10px] text-slate-400 hover:text-slate-200"
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
+          {/* Audio Chime Controls */}
           <button
-            id="toggle-shadow-mode-btn"
+            onClick={handleToggleSound}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-xs border transition-colors ${
+              isSoundEnabled
+                ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40'
+                : 'bg-slate-800 text-slate-400 border-slate-700'
+            }`}
+            title={isSoundEnabled ? 'Audio Chimes Enabled' : 'Audio Chimes Muted'}
+          >
+            {isSoundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
+
+          {/* Shadow / Live Mode Switch */}
+          <button
             onClick={() => {
               soundEffects.playUiClick();
               onToggleShadowMode();
             }}
-            className={`flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold tracking-wide border transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1 rounded text-xs font-bold transition-all cursor-pointer border ${
               portfolio.shadow_mode
-                ? 'bg-cyan-500/10 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/20'
-                : 'bg-amber-500/20 text-amber-300 border-amber-500/50 hover:bg-amber-500/30'
+                ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/40 shadow-[0_0_10px_rgba(0,240,255,0.2)]'
+                : 'bg-rose-950/80 text-rose-300 border-rose-500/40'
             }`}
           >
-            {portfolio.shadow_mode ? (
-              <>
-                <Shield className="w-3.5 h-3.5 text-cyan-400" />
-                <span>SHADOW / PAPER MODE</span>
-              </>
-            ) : (
-              <>
-                <Flame className="w-3.5 h-3.5 text-amber-400" />
-                <span>LIVE ORDERS ROUTED</span>
-              </>
-            )}
+            <Flame className="w-3.5 h-3.5" />
+            <span>{portfolio.shadow_mode ? 'SHADOW MODE' : 'LIVE TRADING'}</span>
           </button>
 
+          {/* Settings */}
           <button
-            id="open-config-btn"
             onClick={() => {
               soundEffects.playUiClick();
               onOpenConfig();
@@ -396,11 +301,6 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Icon className={`w-4 h-4 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
               <span>{item.label}</span>
-              {item.count !== undefined && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  {item.count}
-                </span>
-              )}
               {item.badge && (
                 <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
                   {item.badge}

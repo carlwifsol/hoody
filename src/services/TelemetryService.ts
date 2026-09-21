@@ -55,6 +55,8 @@ export class TelemetryService {
   private heartbeatIntervalTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   private httpPollTimer: ReturnType<typeof setInterval> | null = null;
+  private telemetryDispatchTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingTelemetryPayload: PythonBridgePayload | null = null;
 
   // Metrics & Diagnostics
   private connectedAt: number | null = null;
@@ -307,7 +309,9 @@ export class TelemetryService {
     this.fetchTelemetrySnapshot();
 
     this.httpPollTimer = setInterval(() => {
-      this.fetchTelemetrySnapshot();
+      if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+        this.fetchTelemetrySnapshot();
+      }
     }, this.httpPollIntervalMs);
   }
 
@@ -453,13 +457,23 @@ export class TelemetryService {
   }
 
   private notifyListeners(payload: PythonBridgePayload): void {
-    this.eventListeners.forEach((fn) => {
-      try {
-        fn(payload);
-      } catch (err) {
-        console.error('[TelemetryService] Error in subscriber listener:', err);
-      }
-    });
+    this.pendingTelemetryPayload = payload;
+    if (this.telemetryDispatchTimer) return;
+
+    this.telemetryDispatchTimer = setTimeout(() => {
+      this.telemetryDispatchTimer = null;
+      const latestPayload = this.pendingTelemetryPayload;
+      this.pendingTelemetryPayload = null;
+      if (!latestPayload) return;
+
+      this.eventListeners.forEach((fn) => {
+        try {
+          fn(latestPayload);
+        } catch (err) {
+          console.error('[TelemetryService] Error in subscriber listener:', err);
+        }
+      });
+    }, 500);
   }
 
   private notifyStatus(): void {
@@ -529,6 +543,12 @@ export class TelemetryService {
       clearInterval(this.httpPollTimer);
       this.httpPollTimer = null;
     }
+
+    if (this.telemetryDispatchTimer) {
+      clearTimeout(this.telemetryDispatchTimer);
+      this.telemetryDispatchTimer = null;
+    }
+    this.pendingTelemetryPayload = null;
 
     if (this.socket) {
       try {

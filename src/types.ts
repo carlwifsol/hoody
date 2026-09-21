@@ -63,12 +63,17 @@ export interface PositionTelemetry {
 
 export interface Position {
   token_mint: string;
+  position_id?: string;
+  agent_id?: string;
+  strategy?: string;
+  status?: string;
   entry_price: number;
   total_tokens: number;
   remaining_tokens: number;
   entry_score: number;
   highest_price_seen: number;
   current_price: number;
+  current_multiple?: number;
   position_size_sol: number;
   entry_timestamp: number;
   unrealized_pnl: number;
@@ -193,9 +198,16 @@ export interface ChartCandle {
 export interface TradingAgentInfo {
   id: string;
   name: string;
-  type: 'FIBONACCI' | 'GRID' | 'ML_ALPHA' | 'ADMISSION_GATE';
+  type: 'FIBONACCI' | 'GRID' | 'ML_ALPHA' | 'WALLET_TRACKER' | 'MICRO_SCALPER' | 'ADMISSION_GATE';
   description: string;
   enabled: boolean;
+  allocatedBalanceSol?: number;
+  liquidBalanceSol?: number;
+  realizedPnlSol?: number;
+  sprintProgress?: string;
+  solBalanceHistory?: Array<{ timestamp: number; balance_sol: number }>;
+  activePositions?: Position[];
+  lastStrategyComment?: string;
   weight: number;
   winRatePct: number;
   tradesCount: number;
@@ -330,6 +342,11 @@ export interface PythonBridgePayload {
   timestamp?: number;
   message?: string;
   portfolio?: {
+    currency?: string;
+    allocatedBalance?: number;
+    liquidBalance?: number;
+    realizedPnL?: number;
+    tradesCompleted?: number;
     liquidSol?: number;
     totalEquitySol?: number;
     openPositionsValueSol?: number;
@@ -355,6 +372,17 @@ export interface PythonBridgePayload {
   logs?: any[];
   log?: any;
   agents?: any[];
+  strategy_adjustments?: Array<{
+    timestamp: number;
+    agent_id: string;
+    agent_name: string;
+    parameter: string;
+    old_value: unknown;
+    new_value: unknown;
+    rationale: string;
+  }>;
+  max_validation_scorecard?: Record<string, any>;
+  max_strategy_review?: Record<string, any>;
   trades?: any[];
   trade?: any;
   tick?: {
@@ -552,5 +580,3 @@ export interface WalletSecurityStatus {
   privateKeyVarName?: string;
   source: 'ON_CHAIN_RPC' | 'PAPER_LEDGER' | 'ENV_KEYPAIR';
 }
-
-

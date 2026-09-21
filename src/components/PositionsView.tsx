@@ -12,8 +12,11 @@ import {
   Trash2,
   CheckCircle,
   AlertTriangle,
+  Trophy,
+  Rocket,
 } from 'lucide-react';
 import { Position } from '../types';
+import { soundEffects } from '../services/SoundEffectService';
 
 interface PositionsViewProps {
   positions: Position[];
@@ -80,6 +83,12 @@ export const PositionsView: React.FC<PositionsViewProps> = ({
     onAddPosition(dummyPos);
     setNewMint('');
     setShowAddModal(false);
+  };
+
+  const handleExecuteRung = (tokenMint: string, rungIndex: number) => {
+    soundEffects.playTakeProfit();
+    soundEffects.playStreakMultiplier();
+    onExecuteRung(tokenMint, rungIndex);
   };
 
   return (
@@ -208,13 +217,31 @@ export const PositionsView: React.FC<PositionsViewProps> = ({
                   </span>
                 </div>
 
+                <div className="flex flex-wrap gap-2 text-[10px] font-bold uppercase tracking-wider">
+                  {currentMultiple >= 2.0 && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/60 shadow-[0_0_14px_rgba(16,185,129,0.35)] animate-pulse">
+                      <Trophy className="w-3.5 h-3.5" />
+                      100% Capital Recovered - Risk Free
+                    </span>
+                  )}
+                  {currentMultiple >= 5.0 && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-500/20 text-violet-200 border border-violet-400/70 shadow-[0_0_16px_rgba(139,92,246,0.45)] animate-pulse">
+                      <Rocket className="w-3.5 h-3.5" />
+                      Outlier Moonbag Unlocked 🚀
+                    </span>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   {pos.rungs.map((rung, idx) => {
                     const isPassed = currentMultiple >= rung.target_multiple;
+                    const progressPercent = rung.executed
+                      ? 100
+                      : Math.min(100, Math.max(0, ((currentMultiple - 1) / (rung.target_multiple - 1)) * 100));
                     return (
                       <div
                         key={idx}
-                        className={`flex items-center justify-between p-2 rounded border text-xs font-mono ${
+                        className={`p-3 rounded border text-xs font-mono min-h-[104px] ${
                           rung.executed
                             ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
                             : isPassed
@@ -222,7 +249,8 @@ export const PositionsView: React.FC<PositionsViewProps> = ({
                             : 'bg-slate-950/40 border-white/5 text-slate-400'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
                           {rung.executed ? (
                             <CheckCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           ) : (
@@ -231,16 +259,31 @@ export const PositionsView: React.FC<PositionsViewProps> = ({
                             </div>
                           )}
                           <span>
-                            Rung {idx + 1}: <strong>{rung.target_multiple}x Target</strong> (Sell {(rung.size_allocation * 100).toFixed(0)}%)
+                            Rung {idx + 1}: <strong>{rung.target_multiple}x</strong> ({(rung.size_allocation * 100).toFixed(0)}% sell)
                           </span>
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-300">{progressPercent.toFixed(0)}%</span>
+                        </div>
+
+                        <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-slate-950 border border-white/10" role="progressbar" aria-label={`TP Rung ${idx + 1} progress`} aria-valuenow={Math.round(progressPercent)} aria-valuemin={0} aria-valuemax={100}>
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-500 ${
+                              rung.executed
+                                ? 'bg-gradient-to-r from-emerald-500 via-emerald-300 to-cyan-300 shadow-[0_0_14px_rgba(52,211,153,0.8)]'
+                                : isPassed
+                                ? 'bg-gradient-to-r from-cyan-500 via-blue-400 to-violet-400 shadow-[0_0_14px_rgba(34,211,238,0.8)]'
+                                : 'bg-gradient-to-r from-cyan-700 to-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.45)]'
+                            }`}
+                            style={{ width: `${progressPercent}%` }}
+                          />
                         </div>
 
                         {!rung.executed && (
                           <button
-                            onClick={() => onExecuteRung(pos.token_mint, idx)}
-                            className="px-2 py-0.5 rounded bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold"
+                            onClick={() => handleExecuteRung(pos.token_mint, idx)}
+                            className="mt-2 min-h-9 w-full rounded bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold"
                           >
-                            Execute Rung
+                            {isPassed ? 'Harvest Rung' : 'Execute Rung'}
                           </button>
                         )}
                         {rung.executed && <span className="text-[10px] font-bold text-emerald-400">EXECUTED</span>}

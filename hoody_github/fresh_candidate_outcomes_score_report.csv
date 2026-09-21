@@ -1,3 +1,0 @@
-cohort,count,hit_125x_rate_pct,hit_150x_rate_pct,hit_200x_rate_pct,median_peak_multiple_300s,median_trough_multiple_300s,score_min,score_p10,score_p25,score_median,score_p75,score_p90,score_max,selected_2x_lift_percentage_points,locked_test_end_timestamp_exclusive,saved_model_threshold
-Fresh labeled universe,9,11.11,11.11,11.11,1.0,1.0,0.067687,0.135894,0.174867,0.233954,0.410348,0.544701,0.598667,,1786689404.929389,0.6
-Model selected: probability >= 0.60,0,,,,,,,,,,,,,,1786689404.929389,0.6

@@ -88,9 +88,9 @@ export const RiskDashboard: React.FC<RiskDashboardProps> = ({
   const [circuitBreakerTripped, setCircuitBreakerTripped] = useState(false);
 
   // Portfolio total balances
-  const liquidBalance = portfolio?.liquid_balance_sol ?? 9.61642;
-  const initialBalance = portfolio?.initial_balance_sol ?? 10.0;
-  const realizedPnl = portfolio?.realized_pnl_sol ?? -0.38358;
+  const liquidBalance = portfolio?.liquid_balance_sol ?? 5.0;
+  const initialBalance = portfolio?.initial_balance_sol ?? 5.0;
+  const realizedPnl = portfolio?.realized_pnl_sol ?? 0.0;
 
   // Selected position & telemetry
   const selectedPosition =

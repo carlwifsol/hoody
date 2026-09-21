@@ -48,12 +48,87 @@ import {
   CartesianGrid,
   ReferenceLine,
 } from 'recharts';
-import { Position, PositionTelemetry, AdmissionGatesConfig, PortfolioState, TradingAgentInfo } from '../types';
+import { Position, PositionTelemetry, AdmissionGatesConfig, PortfolioState, TradingAgentInfo, PythonBridgePayload } from '../types';
 import { calculateAlphaProbability } from '../utils/mlPredictor';
 import { evaluateAdmissionGates } from '../utils/gateEvaluator';
 import { RiskDashboard } from './RiskDashboard';
 import { AgentRobotIcon } from './AgentRobotIcon';
 import { soundEffects } from '../services/SoundEffectService';
+
+const agentCardConfig = [
+  { id: 'agent-fib', name: 'Fred', tag: 'PULLBACKS', color: '#22D3EE' },
+  { id: 'agent-grid', name: 'Greg', tag: 'GRID EMA', color: '#34D399' },
+  { id: 'agent-ml', name: 'ML Alpha', tag: 'VELOCITY MODEL', color: '#818CF8' },
+  { id: 'agent-wally', name: 'Wally', tag: 'SMART MONEY', color: '#FBBF24' },
+  { id: 'agent-max', name: 'Max', tag: 'MICRO SCALPER', color: '#C084FC' },
+] as const;
+
+const cleanStrategyRationale = (rationale?: string): string => {
+  if (!rationale) return 'No recent strategy adjustment.';
+
+  let cleaned = '';
+  for (let index = 0; index < rationale.length; index += 1) {
+    if (rationale[index] !== '{') {
+      cleaned += rationale[index];
+      continue;
+    }
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let endIndex = index;
+    for (; endIndex < rationale.length; endIndex += 1) {
+      const character = rationale[endIndex];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === '\\') escaped = true;
+        else if (character === '"') inString = false;
+      } else if (character === '"') {
+        inString = true;
+      } else if (character === '{') {
+        depth += 1;
+      } else if (character === '}' && --depth === 0) {
+        break;
+      }
+    }
+
+    if (depth === 0) index = endIndex;
+    else cleaned += rationale[index];
+  }
+
+  return cleaned
+    .replace(/\s*Market context:\s*$/i, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim() || 'No recent strategy adjustment.';
+};
+
+const formatMintToken = (mint: string): string => (
+  mint.length > 9 ? `${mint.slice(0, 5)}...${mint.slice(-4)}` : mint
+);
+
+const LiveCurve: React.FC<{ values: number[]; color: string; label: string }> = ({ values, color, label }) => {
+  const safeValues = values.length > 0 ? values : [1];
+  const min = Math.min(...safeValues);
+  const max = Math.max(...safeValues);
+  const range = max - min || 1;
+  const points = safeValues.map((value, index) => `${(index / Math.max(1, safeValues.length - 1)) * 100},${28 - ((value - min) / range) * 22}`).join(' ');
+  return (
+    <div className="min-w-0">
+      <div className="mb-1 flex items-center justify-between text-[9px] uppercase tracking-wider text-slate-500">
+        <span>{label}</span><span>origin {safeValues[0].toFixed(3)} / now {safeValues[safeValues.length - 1].toFixed(3)}</span>
+      </div>
+      <svg viewBox="0 0 100 34" className="h-14 w-full overflow-visible" role="img" aria-label={`${label} balance curve with volume bars`}>
+        <path d="M0 29 H100" stroke="rgba(148,163,184,.18)" strokeWidth=".5" />
+        {safeValues.map((value, index) => {
+          const barHeight = Math.max(1, Math.min(8, Math.abs(value - min) / range * 8 + 1));
+          return <rect key={`${label}-bar-${index}`} x={(index / safeValues.length) * 100} y={30 - barHeight} width={Math.max(1, 100 / safeValues.length - .7)} height={barHeight} fill={color} opacity=".2" />;
+        })}
+        <polyline points={points} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
+  );
+};
 
 interface CockpitViewProps {
   positions: Position[];
@@ -64,6 +139,8 @@ interface CockpitViewProps {
   portfolio?: PortfolioState;
   agents?: TradingAgentInfo[];
   onToggleAgent?: (agentId: string) => void;
+  strategyAdjustments?: NonNullable<PythonBridgePayload['strategy_adjustments']>;
+  focusAgentId?: string;
 }
 
 interface QuestItem {
@@ -85,6 +162,8 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
   portfolio,
   agents = [],
   onToggleAgent,
+  strategyAdjustments = [],
+  focusAgentId,
 }) => {
   const [copied, setCopied] = useState(false);
   const [activeChartMode, setActiveChartMode] = useState<'TOKEN_CURVE' | 'WALLET_BALANCE'>('WALLET_BALANCE');
@@ -133,6 +212,7 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
   ]);
 
   // Real-time Wallet Balance & Equity Curve State (Integrated from wallet_tracker.py)
+  const nativeCurrency = 'SOL';
   const currentLiquidSol = portfolio?.liquid_balance_sol ?? 10.0;
   const initialSol = portfolio?.initial_balance_sol ?? 10.0;
   const realizedPnlSol = portfolio?.realized_pnl_sol ?? 0.0;
@@ -187,8 +267,15 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
     };
   const telemetry = selectedPosition?.entry_telemetry;
 
-  const currentPrice = selectedPosition.current_price;
-  const pnlPct = selectedPosition.unrealized_pnl;
+  const toFiniteNumber = (value: unknown, fallback: number): number => {
+    const numericValue = Number(value);
+    return Number.isFinite(numericValue) ? numericValue : fallback;
+  };
+  const currentPrice = toFiniteNumber(selectedPosition.current_price, 0.0001);
+  const pnlPct = toFiniteNumber(selectedPosition.unrealized_pnl, 0);
+  const currentMultiple = 1 + pnlPct / 100;
+  const tp1Progress = Math.min(100, Math.max(0, (currentMultiple - 1) * 100));
+  const tp2Progress = Math.min(100, Math.max(0, ((currentMultiple - 1) / 4) * 100));
   const mlEvaluation = calculateAlphaProbability(telemetry || {});
   const gateEvaluation = evaluateAdmissionGates(telemetry || {}, gatesConfig);
 
@@ -320,12 +407,126 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
       weight: '30% ML Alpha + 70% Sub-Agents',
       learningMetric: '15/15 Pre-flight Tests Verified',
     },
+    {
+      id: 'agent-wally',
+      name: 'WALLY',
+      code: 'WAL-04',
+      alias: 'Smart Money Cluster Tracker',
+      role: 'Following coordinated wallet conviction',
+      action: 'SCANNING',
+      conviction: 86,
+      accentColor: 'text-amber-300',
+      borderClass: 'border-amber-500/40',
+      bgGlow: 'bg-amber-500/10',
+      badgeText: 'SMART MONEY CLUSTER',
+      pnl: '+0.0%',
+      targetLevel: '2+ tracked wallets aligned',
+      weight: '15% Consensus Weight',
+      learningMetric: 'Cluster confirmation online',
+    },
+    {
+      id: 'agent-max',
+      name: 'MAX',
+      code: 'MICRO-05',
+      alias: 'Micro-Cap Velocity Scalper',
+      role: 'Sub-$15k rapid entry and exit',
+      action: 'SCANNING',
+      conviction: 82,
+      accentColor: 'text-violet-300',
+      borderClass: 'border-violet-500/40',
+      bgGlow: 'bg-violet-500/10',
+      badgeText: '90S MICRO SCALP',
+      pnl: '+0.0%',
+      targetLevel: 'Sub-$15k MC with rapid buys',
+      weight: '15% Consensus Weight',
+      learningMetric: '90s TTL guard armed',
+    },
   ];
 
+  const arenaRankings = [...agentBots]
+    .filter((bot) => !focusAgentId || bot.id === focusAgentId)
+    .map((bot, index) => ({
+      id: bot.id,
+      roi: agents.find((agent) => agent.id === bot.id)?.avgRoiPct ?? 0,
+      order: index,
+    }))
+    .sort((a, b) => b.roi - a.roi || a.order - b.order)
+    .reduce<Record<string, number>>((rankings, bot, index) => {
+      rankings[bot.id] = index + 1;
+      return rankings;
+    }, {});
+
   const xpProgressPercent = Math.min(100, Math.round(((traderXp % 1000) / 1000) * 100));
+  const visibleAgentCards = agentCardConfig.filter(
+    (config) => !focusAgentId || config.id === focusAgentId,
+  );
+  const visibleAgentBots = agentBots.filter(
+    (bot) => !focusAgentId || bot.id === focusAgentId,
+  );
 
   return (
     <div className="space-y-4 relative">
+      <section className="space-y-3" aria-label="MicroScaler Max validation arena">
+        <div className="flex items-end justify-between gap-3 border-b border-white/10 pb-2">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-cyan-400">Live execution board</div>
+            <h2 className="text-xl font-black tracking-tight text-white">{focusAgentId ? 'MicroScaler Max Validation' : 'Five Agents, One Tape'}</h2>
+          </div>
+          <div className="text-right text-[10px] uppercase tracking-wider text-slate-500">{positions.length} open positions / {nativeCurrency} + SOL telemetry</div>
+        </div>
+        <div className={`grid gap-3 ${focusAgentId ? 'grid-cols-1 max-w-md' : 'grid-cols-5'}`}>
+          {visibleAgentCards.map((config) => {
+            const liveAgent = agents.find((agent) => agent.id === config.id) ?? agents.find((agent) => config.id === 'agent-ml' && agent.id === 'agent-synth');
+            const livePositions = liveAgent?.activePositions ?? positions.filter((position) => position.agent_id === config.id);
+            const activePosition = livePositions[0];
+            const solHistory = (liveAgent?.solBalanceHistory ?? []).map((point) => Number(point.balance_sol)).filter(Number.isFinite);
+            const currentMultiple = toFiniteNumber(activePosition?.current_multiple, activePosition && activePosition.entry_price > 0 ? activePosition.current_price / activePosition.entry_price : 1);
+            const tp1Progress = Math.min(100, Math.max(0, (currentMultiple - 1) * 100));
+            const tp2Progress = Math.min(100, Math.max(0, ((currentMultiple - 1) / 4) * 100));
+            return (
+              <article key={config.id} className="overflow-hidden rounded-lg border border-white/10 bg-[#0b1021] shadow-lg" style={{ borderTopColor: config.color }}>
+                <div className="border-b border-white/10 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div><h3 className="text-sm font-black text-white">{liveAgent?.name ?? config.name}</h3><span className="text-[9px] font-bold tracking-wider text-slate-500">{config.tag}</span></div>
+                    <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${activePosition ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700/50 text-slate-400'}`}>{activePosition ? 'ACTIVE' : 'IDLE'}</span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-[10px] font-mono text-slate-400"><span>{liveAgent?.sprintProgress ?? `${liveAgent?.tradesCount ?? 0}/10`} trades</span><span>{(liveAgent?.winRatePct ?? 0).toFixed(1)}% WR</span></div>
+                </div>
+                <div className="space-y-2 p-3">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-950/30 px-2.5 py-1 text-[10px] font-mono font-bold">
+                    <span className="text-cyan-300">SOL: {(liveAgent?.liquidBalanceSol ?? 1).toFixed(4)}</span>
+                  </div>
+                  <LiveCurve values={solHistory} color="#10B981" label="SOL wallet / volume" />
+                  <div className="min-h-[112px] rounded border border-white/10 bg-black/20 p-2 text-[10px] font-mono">
+                    {activePosition ? <>
+                      <div className="flex items-center justify-between gap-2">
+                        <a href={`https://dexscreener.com/solana/${activePosition.token_mint}`} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 rounded-full border border-cyan-400/25 bg-cyan-950/30 px-2 py-0.5 font-bold text-cyan-300 transition-colors hover:border-cyan-300 hover:text-cyan-100">
+                          <span className="truncate">{formatMintToken(activePosition.token_mint)}</span><ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 font-bold ${currentMultiple >= 1 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>{currentMultiple.toFixed(2)}x</span>
+                      </div>
+                      <div className="mt-2 flex justify-between text-slate-400"><span>Entry {toFiniteNumber(activePosition.entry_price, 0).toFixed(6)}</span><span className="rounded-full border border-rose-400/25 bg-rose-500/10 px-1.5 text-rose-300">-20% Floor</span></div>
+                      <div className="mt-2 space-y-1.5 text-[9px]">
+                        <div><div className="mb-0.5 flex justify-between text-slate-500"><span>TP1</span><span>2.0x</span></div><div className="h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]" style={{ width: `${tp1Progress}%` }} /></div></div>
+                        <div><div className="mb-0.5 flex justify-between text-slate-500"><span>TP2</span><span>5.0x</span></div><div className="h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-gradient-to-r from-fuchsia-400 to-violet-400 shadow-[0_0_8px_rgba(192,132,252,0.8)]" style={{ width: `${tp2Progress}%` }} /></div></div>
+                      </div>
+                    </> : <span className="text-slate-600">No open position</span>}
+                  </div>
+                  <p className="min-h-[34px] text-[10px] leading-4 text-slate-400">{cleanStrategyRationale(liveAgent?.lastStrategyComment)}</p>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-cyan-500/25 bg-[#0b1021] p-4 shadow-lg" aria-label="Live open positions">
+        <div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-bold uppercase tracking-wider text-cyan-300">Live Open Positions</h2><span className="text-[10px] uppercase tracking-wider text-slate-500">stream synchronized</span></div>
+        <div className="overflow-x-auto">
+          {positions.length === 0 ? <p className="py-4 text-center text-xs text-slate-500">No live positions.</p> : <table className="w-full min-w-[640px] text-left text-[11px] font-mono"><thead className="text-[9px] uppercase tracking-wider text-slate-500"><tr><th className="pb-2">Agent</th><th className="pb-2">Token</th><th className="pb-2">Entry</th><th className="pb-2">Multiple</th><th className="pb-2">PnL</th><th className="pb-2">Status</th></tr></thead><tbody>{positions.map((position) => { const entry = toFiniteNumber(position.entry_price, 0); const current = toFiniteNumber(position.current_price, entry); const multiple = entry > 0 ? current / entry : 1; const pnl = toFiniteNumber(position.unrealized_pnl, 0); return <tr key={position.position_id ?? position.token_mint} className="border-t border-white/5 text-slate-300"><td className="py-2 text-cyan-300">{agents.find((agent) => agent.id === position.agent_id)?.name ?? position.agent_id}</td><td className="max-w-[170px] truncate py-2">{position.token_mint}</td><td className="py-2">{entry.toFixed(6)}</td><td className="py-2">{multiple.toFixed(2)}x</td><td className={`py-2 ${pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)}%</td><td className="py-2">{position.status ?? 'OPEN'}</td></tr>; })}</tbody></table>}
+        </div>
+      </section>
+
       {/* Non-Flashing Floating Luminescent Celebration Banner */}
       {showCelebration && (
         <div
@@ -380,9 +581,9 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
 
           <div className="flex flex-wrap items-center gap-4">
             <div className="bg-slate-900/80 border border-white/5 px-3 py-1.5 rounded-lg">
-              <div className="text-[10px] text-slate-400 font-bold uppercase">Liquid SOL Balance</div>
+              <div className="text-[10px] text-slate-400 font-bold uppercase">Liquid {nativeCurrency} Balance</div>
               <div className="text-base font-mono font-extrabold text-cyan-300">
-                {currentLiquidSol.toFixed(4)} SOL
+                {currentLiquidSol.toFixed(4)} {nativeCurrency}
               </div>
             </div>
 
@@ -401,14 +602,14 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
                 }`}
               >
                 {realizedPnlSol >= 0 ? '+' : ''}
-                {realizedPnlSol.toFixed(4)} SOL
+                {realizedPnlSol.toFixed(4)} {nativeCurrency}
               </div>
             </div>
 
             <div className="bg-slate-900/80 border border-white/5 px-3 py-1.5 rounded-lg">
               <div className="text-[10px] text-slate-400 font-bold uppercase">Open Capital</div>
               <div className="text-base font-mono font-extrabold text-amber-300">
-                {(positions.length * 0.025).toFixed(3)} SOL
+                {(positions.length * 0.025).toFixed(3)} {nativeCurrency}
               </div>
             </div>
           </div>
@@ -416,8 +617,8 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
       </div>
 
       {/* Autonomous AI Trading Robots Multi-Agent Unit Strip with Carl's Sentinel Faces */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-        {agentBots.map((bot) => {
+      <div className={`grid gap-3.5 ${focusAgentId ? 'grid-cols-1 max-w-md' : 'grid-cols-3'}`}>
+        {visibleAgentBots.map((bot) => {
           const liveAgent = agents.find((a) => a.id === bot.id);
           const isOnline = liveAgent?.enabled ?? true;
 
@@ -499,7 +700,7 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
                       agentOrId={bot.id}
                       status={bot.action}
                       size="md"
-                      showPulseHalo={isOnline}
+                      showPulseHalo={false}
                     />
                   </div>
 
@@ -547,6 +748,16 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
                 <span className="text-slate-200 font-bold truncate max-w-[200px]">{actionMeta.actionVerb}</span>
               </div>
 
+              <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-mono">
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-300 font-bold">
+                  <Flame className="w-3 h-3" />
+                  {Math.max(1, Math.min(9, 1 + Math.floor((liveAgent?.tradesCount ?? 0) / 5)))}-Trade Streak
+                </span>
+                <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-cyan-300 font-bold">
+                  #{arenaRankings[bot.id]} ROI Rank
+                </span>
+              </div>
+
               {/* Real-time telemetry specs */}
               <div className="mt-2.5 pt-2 border-t border-white/5 grid grid-cols-2 gap-2 text-[11px] font-mono">
                 <div>
@@ -556,6 +767,11 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
                 <div>
                   <span className="text-slate-500 text-[10px] block">STRATEGY NET ROI</span>
                   <span className="font-bold text-emerald-400">{bot.pnl}</span>
+                </div>
+                <div className="col-span-2 grid grid-cols-3 gap-2 border-t border-white/5 pt-2 text-[10px]">
+                  <span className="text-cyan-300">{(liveAgent?.allocatedBalanceSol ?? 1).toFixed(3)} {nativeCurrency} allocated</span>
+                  <span className="text-slate-300">{(liveAgent?.liquidBalanceSol ?? 1).toFixed(3)} {nativeCurrency} liquid</span>
+                  <span className="text-emerald-300">{(liveAgent?.realizedPnlSol ?? 0) >= 0 ? '+' : ''}{(liveAgent?.realizedPnlSol ?? 0).toFixed(4)} {nativeCurrency} realized</span>
                 </div>
                 <div className="col-span-2">
                   <span className="text-slate-500 text-[9px] block">TACTICAL MATRIX</span>
@@ -567,9 +783,30 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
         })}
       </div>
 
+      <div className="bg-[#0b1021] border border-amber-500/25 rounded-xl p-4 shadow-xl">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300">Agent Strategy Adjustments &amp; Rationale</h3>
+          <span className="text-[10px] text-slate-500">{strategyAdjustments.length} recent</span>
+        </div>
+        <div className="space-y-2 max-h-56 overflow-y-auto">
+          {strategyAdjustments.length === 0 ? (
+            <p className="text-xs text-slate-500">No automatic strategy adjustments recorded.</p>
+          ) : strategyAdjustments.slice().reverse().map((adjustment, index) => (
+            <div key={`${adjustment.timestamp}-${adjustment.agent_id}-${index}`} className="border-l-2 border-amber-500/50 pl-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-slate-300">
+                <span className="font-bold text-white">{adjustment.agent_name}</span>
+                <span className="text-amber-300">{adjustment.parameter}</span>
+                <span className="text-slate-500">{new Date(adjustment.timestamp * 1000).toLocaleString()}</span>
+              </div>
+              <p className="mt-1 text-slate-400">{cleanStrategyRationale(adjustment.rationale)}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Gamified Engagement Hub: Tri-Agent Synergy & Daily Quests */}
       <div className="bg-[#0b1021] border border-cyan-500/30 rounded-xl p-4 shadow-xl">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 gap-4">
           {/* Col 1: Tri-Agent Resonance Gauge */}
           <div className="bg-[#070b18] border border-cyan-500/20 rounded-xl p-3.5 flex flex-col justify-between">
             <div>
@@ -705,7 +942,7 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
         {positions.map((pos) => {
           const isSelected = pos.token_mint === selectedPosition.token_mint;
           const shortMint = `${pos.token_mint.slice(0, 5)}...${pos.token_mint.slice(-4)}`;
-          const posPnl = pos.unrealized_pnl;
+          const posPnl = pos.unrealized_pnl ?? 0;
 
           return (
             <button
@@ -738,7 +975,7 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
       </div>
 
       {/* Main Grid: 2 Cols Left (Charts + Order Flow), 1 Col Right (ML + Gates) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-4">
         {/* Left 2 Cols */}
         <div className="lg:col-span-2 space-y-4">
           {/* Main Visualizer Card */}
@@ -952,14 +1189,22 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
 
             {/* Quick Action Bar for Order Manager with Dopamine Sound Hooks */}
             <div className="mt-3 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 text-slate-400">
-                <span>Rungs Status:</span>
-                <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">
-                  R1 (2.0x): {pnlPct >= 100 ? 'TRIGGERED' : 'PENDING'}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono">
-                  R2 (5.0x): {pnlPct >= 400 ? 'TRIGGERED' : 'PENDING'}
-                </span>
+              <div className="flex min-w-[260px] flex-1 flex-wrap items-center gap-2 text-slate-400">
+                <span className="shrink-0">TP Climb:</span>
+                <div className="min-w-[110px] flex-1 space-y-0.5">
+                  <div className="flex justify-between text-[9px] font-bold text-emerald-300"><span>R1 2.0x</span><span>{tp1Progress.toFixed(0)}%</span></div>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-950 border border-white/10" role="progressbar" aria-label="Cockpit TP Rung 1 progress" aria-valuenow={Math.round(tp1Progress)} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.7)] transition-[width] duration-500" style={{ width: `${tp1Progress}%` }} />
+                  </div>
+                </div>
+                <div className="min-w-[110px] flex-1 space-y-0.5">
+                  <div className="flex justify-between text-[9px] font-bold text-violet-300"><span>R2 5.0x</span><span>{tp2Progress.toFixed(0)}%</span></div>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-950 border border-white/10" role="progressbar" aria-label="Cockpit TP Rung 2 progress" aria-valuenow={Math.round(tp2Progress)} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="h-full rounded-full bg-gradient-to-r from-cyan-600 to-violet-400 shadow-[0_0_10px_rgba(139,92,246,0.7)] transition-[width] duration-500" style={{ width: `${tp2Progress}%` }} />
+                  </div>
+                </div>
+                {currentMultiple >= 2 && <span className="rounded-full border border-emerald-400/60 bg-emerald-500/15 px-2 py-1 text-[9px] font-bold text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.35)]">100% CAPITAL RECOVERED</span>}
+                {currentMultiple >= 5 && <span className="rounded-full border border-violet-400/70 bg-violet-500/15 px-2 py-1 text-[9px] font-bold text-violet-200 shadow-[0_0_12px_rgba(139,92,246,0.4)]">OUTLIER MOONBAG UNLOCKED 🚀</span>}
               </div>
 
               <div className="flex items-center gap-2">
@@ -984,7 +1229,7 @@ export const CockpitView: React.FC<CockpitViewProps> = ({
           </div>
 
           {/* Real-time Telemetry Metrics Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-4 gap-3">
             <div className="bg-[#0b1021] border border-white/10 rounded-lg p-3">
               <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">30s Buys / Sells</div>
               <div className="font-mono text-base font-bold text-white mt-1 flex items-center gap-1.5">

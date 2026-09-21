@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { CockpitView } from './components/CockpitView';
+import { MaxValidationCockpit } from './components/MaxValidationCockpit';
 import { PositionsView } from './components/PositionsView';
 import { MlRankerView } from './components/MlRankerView';
 import { AdmissionGatesView } from './components/AdmissionGatesView';
@@ -11,6 +12,9 @@ import { BacktestView } from './components/BacktestView';
 import { SolanaStreamView } from './components/SolanaStreamView';
 import { AiCopilotView } from './components/AiCopilotView';
 import { SearchGroundingView } from './components/SearchGroundingView';
+import { HowToUseView } from './components/HowToUseView';
+import { TutorialModal } from './components/TutorialModal';
+import { EphemeralWalletModal } from './components/EphemeralWalletModal';
 import { ConfigModal } from './components/ConfigModal';
 import { BridgeSetupModal } from './components/BridgeSetupModal';
 import { ToastNotificationContainer } from './components/ToastNotificationContainer';
@@ -42,14 +46,20 @@ import {
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('cockpit');
   const [portfolio, setPortfolio] = useState(initialPortfolioState);
-  const [positions, setPositions] = useState<Position[]>(initialPositions);
-  const [selectedTokenMint, setSelectedTokenMint] = useState<string>(initialPositions[0].token_mint);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [selectedTokenMint, setSelectedTokenMint] = useState<string>('');
   const [gatesConfig, setGatesConfig] = useState<AdmissionGatesConfig>(initialAdmissionGates);
   const [logs, setLogs] = useState<ExecutionLog[]>(initialLogs);
   const [agents, setAgents] = useState<TradingAgentInfo[]>(initialAgents);
+  const [strategyAdjustments, setStrategyAdjustments] = useState<NonNullable<PythonBridgePayload['strategy_adjustments']>>([]);
+  const [maxStrategyReview, setMaxStrategyReview] = useState<Record<string, any> | null>(null);
+
+  // Modals & Navigation State
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isBridgeOpen, setIsBridgeOpen] = useState(false);
   const [isWalletSecurityOpen, setIsWalletSecurityOpen] = useState(false);
+  const [isEphemeralWalletOpen, setIsEphemeralWalletOpen] = useState(false);
+  const [isTutorialOpen, setIsTutorialOpen] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
   const [walletSecurity, setWalletSecurity] = useState<WalletSecurityStatus | null>(null);
 
@@ -61,11 +71,19 @@ export function App() {
   const [bridgeStatus, setBridgeStatus] = useState<PythonBridgeStatus>({
     connected: false,
     lastPingTimestamp: 0,
-    endpoint: 'ws://localhost:3000/ws',
+    endpoint: 'ws://localhost:8765',
     packetsReceived: 0,
-    lastMessage: 'Awaiting first telemetry ping from live_main.py',
+    lastMessage: 'Awaiting first telemetry ping from main_bot.py',
     source: 'None',
   });
+
+  // Auto-launch interactive tutorial on first visit
+  useEffect(() => {
+    const completed = localStorage.getItem('hoody_tutorial_completed');
+    if (completed !== 'true') {
+      setIsTutorialOpen(true);
+    }
+  }, []);
 
   // Fetch Wallet Security & Environment Variable Status
   const fetchWalletSecurity = async () => {
@@ -76,7 +94,7 @@ export function App() {
         setWalletSecurity(data);
       }
     } catch {
-      // Non-fatal, fallback to default ledger status
+      // Non-fatal fallback
     }
   };
 
@@ -99,12 +117,10 @@ export function App() {
     };
   }, []);
 
-  // Real-time WebSocket Telemetry Hook from live_main.py
+  // Real-time WebSocket Telemetry Hook from main_bot.py
   useEffect(() => {
-    // Connect WebSocket
     telemetryService.connect();
 
-    // Track connection status & diagnostics
     const unsubscribeStatus = telemetryService.onStatusChange((connected, url, state, diagnostics) => {
       setBridgeStatus((prev) => ({
         ...prev,
@@ -117,7 +133,6 @@ export function App() {
       }));
     });
 
-    // Subscribe to live trade/tick/ledger telemetry events
     const unsubscribeTelemetry = telemetryService.subscribe((payload: PythonBridgePayload) => {
       setBridgeStatus((prev) => ({
         ...prev,
@@ -128,23 +143,59 @@ export function App() {
         source: payload.source || prev.source,
       }));
 
-      // Ingest live portfolio state (e.g. from trading_ledger.db)
       if (payload.portfolio) {
         setPortfolio((prev) => ({
           ...prev,
-          liquid_balance_sol: payload.portfolio?.liquidSol ?? payload.portfolio?.liquid_balance_sol ?? prev.liquid_balance_sol,
-          realized_pnl_sol: payload.portfolio?.realizedPnLSol ?? payload.portfolio?.realized_pnl_sol ?? prev.realized_pnl_sol,
-          closed_trade_count: payload.portfolio?.totalTradesClosed ?? payload.portfolio?.closed_trade_count ?? prev.closed_trade_count,
+          liquid_balance_sol: payload.portfolio?.liquidBalance ?? payload.portfolio?.liquidSol ?? payload.portfolio?.liquid_balance_sol ?? prev.liquid_balance_sol,
+          realized_pnl_sol: payload.portfolio?.realizedPnL ?? payload.portfolio?.realizedPnLSol ?? payload.portfolio?.realized_pnl_sol ?? prev.realized_pnl_sol,
+          closed_trade_count: payload.portfolio?.tradesCompleted ?? payload.portfolio?.totalTradesClosed ?? payload.portfolio?.closed_trade_count ?? prev.closed_trade_count,
           shadow_mode: payload.portfolio?.paperTradingMode !== undefined ? payload.portfolio.paperTradingMode : (payload.portfolio?.shadow_mode ?? prev.shadow_mode),
         }));
       }
 
-      // Ingest incoming positions
-      if (Array.isArray(payload.positions) && payload.positions.length > 0) {
-        setPositions(payload.positions);
+      if (Array.isArray(payload.positions)) {
+        setPositions((previous) => {
+          if (previous.length === payload.positions!.length && previous.every((position, index) => {
+            const incoming = payload.positions![index];
+            return position.position_id === incoming.position_id &&
+              position.token_mint === incoming.token_mint &&
+              position.current_price === incoming.current_price &&
+              position.unrealized_pnl === incoming.unrealized_pnl &&
+              position.status === incoming.status;
+          })) {
+            return previous;
+          }
+          return payload.positions!;
+        });
       }
 
-      // Ingest incoming live tick update
+      if (Array.isArray(payload.agents)) {
+        setAgents((previous) => payload.agents!.map((incoming) => {
+          const existing = previous.find((agent) => agent.id === (incoming.agentId ?? incoming.id));
+          return {
+            ...(existing ?? initialAgents[0]),
+            ...incoming,
+            id: incoming.agentId ?? incoming.id ?? existing?.id ?? 'unknown-agent',
+            name: incoming.agentName ?? incoming.name ?? existing?.name ?? 'Agent',
+            allocatedBalanceSol: incoming.allocatedBalance ?? existing?.allocatedBalanceSol ?? 1,
+            liquidBalanceSol: incoming.liquidBalance ?? existing?.liquidBalanceSol ?? 1,
+            realizedPnlSol: incoming.realizedPnL ?? existing?.realizedPnlSol ?? 0,
+            winRatePct: incoming.winRatePct ?? existing?.winRatePct ?? 0,
+            tradesCount: incoming.tradesCompleted ?? existing?.tradesCount ?? 0,
+            solBalanceHistory: incoming.solBalanceHistory ?? existing?.solBalanceHistory ?? [],
+            activePositions: incoming.activePositions ?? existing?.activePositions ?? [],
+            lastStrategyComment: incoming.lastStrategyComment ?? existing?.lastStrategyComment ?? '',
+          } as TradingAgentInfo;
+        }));
+      }
+
+      if (Array.isArray(payload.strategy_adjustments)) {
+        setStrategyAdjustments(payload.strategy_adjustments);
+      }
+      if (payload.max_strategy_review) {
+        setMaxStrategyReview(payload.max_strategy_review);
+      }
+
       if (payload.tick) {
         setPositions((prev) =>
           prev.map((pos) => {
@@ -163,7 +214,6 @@ export function App() {
         );
       }
 
-      // Ingest incoming execution logs from python
       if (Array.isArray(payload.logs)) {
         const formattedLogs: ExecutionLog[] = payload.logs.map((logItem, idx) => {
           if (typeof logItem === 'string') {
@@ -177,7 +227,11 @@ export function App() {
           }
           return logItem;
         });
-        setLogs((prev) => [...formattedLogs, ...prev].slice(0, 150));
+        setLogs((prev) => {
+          const knownMessages = new Set(prev.map((log) => log.message));
+          const freshLogs = formattedLogs.filter((log) => !knownMessages.has(log.message));
+          return [...freshLogs, ...prev].slice(0, 150);
+        });
       } else if (payload.log) {
         const msg = typeof payload.log === 'string' ? payload.log : JSON.stringify(payload.log);
         const newLog: ExecutionLog = {
@@ -191,32 +245,10 @@ export function App() {
       }
     });
 
-    // Cleanup on unmount
     return () => {
       unsubscribeStatus();
       unsubscribeTelemetry();
     };
-  }, []);
-
-  // Subtle fallback price micro-drift when live bot is quiet
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setPositions((prev) =>
-        prev.map((pos) => {
-          const delta = (Math.random() - 0.48) * 0.8;
-          const newPnl = Math.max(-25.0, pos.unrealized_pnl + delta);
-          const newPrice = pos.entry_price * (1 + newPnl / 100);
-          return {
-            ...pos,
-            current_price: newPrice,
-            unrealized_pnl: Math.round(newPnl * 100) / 100,
-            highest_price_seen: Math.max(pos.highest_price_seen, newPrice),
-          };
-        })
-      );
-    }, 3000);
-
-    return () => clearInterval(interval);
   }, []);
 
   const handleToggleAgent = (agentId: string) => {
@@ -255,13 +287,6 @@ export function App() {
     setLogs((l) => [newLog, ...l]);
   };
 
-  /**
-   * Performs Pre-Flight System Readiness Verification
-   * Checks for:
-   * 1. Valid WebSocket connection (telemetry bridge / live stream active)
-   * 2. Loaded wallet environment variables (SOLANA_PRIVATE_KEY configured on backend)
-   * 3. Active agent strategy threads (at least one agent Fred/Greg/Carl enabled)
-   */
   const verifySystemReady = (): SystemReadyCheckResult => {
     const isWsConnected = Boolean(bridgeStatus.connected || telemetryService.getStatus().connected);
     const isWalletEnvLoaded = Boolean(walletSecurity?.isPrivateKeyLoaded);
@@ -274,7 +299,7 @@ export function App() {
       missingPrerequisites.push({
         key: 'websocket',
         name: 'WebSocket Bridge Disconnected',
-        message: 'WebSocket connection to the Python bot engine (ws://localhost:3000/ws) is currently offline. Connect the telemetry bridge or run live_main.py.',
+        message: 'WebSocket connection to the Python bot engine (ws://localhost:8765) is currently offline.',
         actionLabel: 'Open Bot Bridge',
         targetModal: 'bridge',
         actionType: 'open_bridge',
@@ -284,9 +309,9 @@ export function App() {
     if (!isWalletEnvLoaded) {
       missingPrerequisites.push({
         key: 'wallet_env',
-        name: 'Wallet Private Key Not Loaded',
-        message: 'SOLANA_PRIVATE_KEY is missing from server environment variables. A funded Solana keypair is required to sign and route mainnet transactions.',
-        actionLabel: 'Configure Wallet',
+        name: 'Wallet Keypair Not Loaded',
+        message: 'A client session wallet or environment keypair is required to sign transactions.',
+        actionLabel: 'Open Session Wallet',
         targetModal: 'wallet',
         actionType: 'open_wallet',
       });
@@ -296,7 +321,7 @@ export function App() {
       missingPrerequisites.push({
         key: 'active_agents',
         name: 'No Active Agent Strategy Threads',
-        message: 'All agent execution threads (FibAgent Fred, GridAgent Greg, CombinedAgent Carl) are currently disabled. Arm at least one agent in the Agents Hub.',
+        message: 'All agent execution threads are currently disabled. Arm at least one agent in the Agents Hub.',
         actionLabel: 'Go to Agents Hub',
         targetTab: 'agents',
         actionType: 'navigate_tab',
@@ -315,14 +340,14 @@ export function App() {
         walletEnvLoaded: {
           passed: isWalletEnvLoaded,
           name: 'Solana Keypair Credentials',
-          details: isWalletEnvLoaded ? 'SOLANA_PRIVATE_KEY loaded securely' : 'SOLANA_PRIVATE_KEY missing',
+          details: isWalletEnvLoaded ? 'Keypair loaded securely' : 'Keypair missing',
           targetModal: 'wallet',
         },
         activeAgentThreads: {
           passed: hasActiveAgents,
           name: 'Active Agent Strategy Threads',
           details: hasActiveAgents
-            ? `${activeAgents.length} agent thread(s) armed (${activeAgents.map((a) => a.name).join(', ')})`
+            ? `${activeAgents.length} agent thread(s) armed`
             : '0 agent threads armed',
           targetTab: 'agents',
         },
@@ -331,12 +356,7 @@ export function App() {
     };
   };
 
-  /**
-   * Handles toggle between Shadow (paper trading) and Live execution mode.
-   * Enforces pre-flight system readiness verification prior to activating live order routing.
-   */
   const handleToggleShadowMode = () => {
-    // If currently in Shadow Mode (paper trading) and attempting to switch to LIVE TRADING mode
     if (portfolio.shadow_mode) {
       const verification = verifySystemReady();
 
@@ -345,7 +365,6 @@ export function App() {
         const missingList = verification.missingPrerequisites.map((p) => p.name);
         const primaryMissing = verification.missingPrerequisites[0];
 
-        // Format actionable toast notification directing the user to the missing configuration
         notificationService.triggerAlert({
           type: 'SYSTEM_ALERT',
           title:
@@ -367,20 +386,17 @@ export function App() {
           },
         });
 
-        // Add detailed diagnostic entry to execution ledger
         const blockLog: ExecutionLog = {
           id: `log-block-${Date.now()}`,
           timestamp: Date.now(),
           type: 'SYSTEM',
           level: 'error',
-          message: `[PRE-FLIGHT BLOCKED] Attempted Live Mode activation rejected. Missing: ${missingList.join(' | ')}. Prerequisites required for live mainnet safety.`,
+          message: `[PRE-FLIGHT BLOCKED] Live Mode activation rejected. Missing: ${missingList.join(' | ')}.`,
         };
         setLogs((l) => [blockLog, ...l]);
-
         return;
       }
 
-      // If all prerequisites are satisfied: enable Live Mode
       setPortfolio((prev) => ({
         ...prev,
         shadow_mode: false,
@@ -391,7 +407,7 @@ export function App() {
       notificationService.triggerAlert({
         type: 'SYSTEM_ALERT',
         title: '🔥 Live Order Routing Armed',
-        message: `System-ready verified! WebSocket stream active, wallet keypair authenticated, and ${activeCount} agent thread(s) armed on Solana mainnet RPC.`,
+        message: `System verified! WebSocket stream active, wallet authenticated, and ${activeCount} agent thread(s) armed on Solana mainnet.`,
         severity: 'success',
         durationMs: 6000,
       });
@@ -401,11 +417,10 @@ export function App() {
         timestamp: Date.now(),
         type: 'SYSTEM',
         level: 'warning',
-        message: `[SYSTEM_READY_VERIFIED] Switched to LIVE ORDER ROUTING on Solana mainnet RPC (${activeCount} active agent threads).`,
+        message: `[SYSTEM_READY_VERIFIED] Switched to LIVE ORDER ROUTING on Solana mainnet (${activeCount} active agents).`,
       };
       setLogs((l) => [liveLog, ...l]);
     } else {
-      // Reverting from Live Mode to Shadow / Paper Mode is always safe and permitted
       setPortfolio((prev) => ({
         ...prev,
         shadow_mode: true,
@@ -415,7 +430,7 @@ export function App() {
       notificationService.triggerAlert({
         type: 'SYSTEM_ALERT',
         title: '🛡️ Shadow / Paper Mode Activated',
-        message: 'Switched to Shadow / Paper Mode. Real funds protected; transactions simulated safely via internal ledger.',
+        message: 'Switched to Shadow / Paper Mode. Real funds protected; transactions simulated safely.',
         severity: 'info',
         durationMs: 5000,
       });
@@ -516,16 +531,23 @@ export function App() {
     };
     setLogs((l) => [newLog, ...l]);
   };
+  const microScalerPositions = positions.filter((position) => position.agent_id === 'agent-max');
+  const microScalerAgents = agents.filter((agent) => agent.id === 'agent-max');
+  const microScalerSelectedMint = microScalerPositions.some(
+    (position) => position.token_mint === selectedTokenMint,
+  )
+    ? selectedTokenMint
+    : (microScalerPositions[0]?.token_mint ?? '');
 
   return (
-    <div className="min-h-screen bg-[#070a13] text-slate-100 flex flex-col selection:bg-cyan-500 selection:text-black relative">
+    <div className="min-h-screen bg-[#070a13] text-slate-100 flex flex-col selection:bg-cyan-500 selection:text-black relative font-mono">
       {/* Floating HUD Toast Alerts Container */}
       <ToastNotificationContainer
         toasts={toasts}
         onNavigateTab={(tabId) => setActiveTab(tabId)}
         onOpenNotificationCenter={() => setIsNotificationCenterOpen(true)}
         onOpenBridge={() => setIsBridgeOpen(true)}
-        onOpenWalletSecurity={() => setIsWalletSecurityOpen(true)}
+        onOpenWalletSecurity={() => setIsEphemeralWalletOpen(true)}
         onOpenConfig={() => setIsConfigOpen(true)}
       />
 
@@ -535,7 +557,7 @@ export function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onToggleShadowMode={handleToggleShadowMode}
-        openPositionsCount={positions.length}
+        openPositionsCount={microScalerPositions.length}
         onOpenConfig={() => setIsConfigOpen(true)}
         onOpenBridge={() => setIsBridgeOpen(true)}
         bridgeConnected={bridgeStatus.connected}
@@ -543,23 +565,20 @@ export function App() {
         unreadNotificationCount={notifications.filter((n) => !n.read).length}
         walletSecurity={walletSecurity}
         onRefreshWalletSecurity={fetchWalletSecurity}
-        isWalletModalOpen={isWalletSecurityOpen}
-        onOpenWalletSecurity={() => setIsWalletSecurityOpen(true)}
-        onCloseWalletSecurity={() => setIsWalletSecurityOpen(false)}
+        isWalletModalOpen={isEphemeralWalletOpen}
+        onOpenWalletSecurity={() => setIsEphemeralWalletOpen(true)}
+        onCloseWalletSecurity={() => setIsEphemeralWalletOpen(false)}
+        onOpenTutorial={() => setIsTutorialOpen(true)}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
+      <main className="flex-1 w-full mx-auto p-4 sm:p-6">
         {activeTab === 'cockpit' && (
-          <CockpitView
-            positions={positions}
-            selectedTokenMint={selectedTokenMint}
-            onSelectToken={setSelectedTokenMint}
-            gatesConfig={gatesConfig}
-            onQuickTrade={handleQuickTrade}
+          <MaxValidationCockpit
+            positions={microScalerPositions}
             portfolio={portfolio}
-            agents={agents}
-            onToggleAgent={handleToggleAgent}
+            bridgeStatus={bridgeStatus}
+            strategyReview={maxStrategyReview}
           />
         )}
 
@@ -615,6 +634,8 @@ export function App() {
             onAddLog={(log) => setLogs((l) => [log, ...l])}
           />
         )}
+
+        {activeTab === 'how_to_use' && <HowToUseView />}
       </main>
 
       {/* Footer */}
@@ -629,7 +650,7 @@ export function App() {
         </div>
       </footer>
 
-      {/* Config Modal */}
+      {/* Configuration Modal */}
       <ConfigModal isOpen={isConfigOpen} onClose={() => setIsConfigOpen(false)} />
 
       {/* Python Bot Telemetry Bridge Modal */}
@@ -637,6 +658,20 @@ export function App() {
         isOpen={isBridgeOpen}
         onClose={() => setIsBridgeOpen(false)}
         bridgeStatus={bridgeStatus}
+      />
+
+      {/* Non-Custodial Ephemeral Session Wallet Modal */}
+      <EphemeralWalletModal
+        isOpen={isEphemeralWalletOpen}
+        onClose={() => setIsEphemeralWalletOpen(false)}
+        onWalletStateChanged={() => fetchWalletSecurity()}
+      />
+
+      {/* Interactive 9-Tab Tutorial Walkthrough Modal */}
+      <TutorialModal
+        isOpen={isTutorialOpen}
+        onClose={() => setIsTutorialOpen(false)}
+        onNavigateTab={(tabId) => setActiveTab(tabId)}
       />
 
       {/* Telemetry Alerts Dispatcher Center Modal */}

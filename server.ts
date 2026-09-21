@@ -46,19 +46,19 @@ let bridgeStatus = {
 };
 
 let livePortfolio = {
-  liquidSol: 9.616425,
-  totalEquitySol: 9.616425,
+  liquidSol: 5.0,
+  totalEquitySol: 5.0,
   openPositionsValueSol: 0.0,
-  realizedPnLSol: -0.383575,
+  realizedPnLSol: 0.0,
   unrealizedPnLSol: 0.0,
-  totalTradesClosed: 8,
+  totalTradesClosed: 0,
   paperTradingMode: true,
   status: "ONLINE",
   mode: "SHADOW_MODE",
   rpcEndpoint: "wss://mainnet.helius-rpc.com",
-  totalPnLSol: -0.383575,
-  winRatePct: 75.0,
-  dailyVolumeSol: 42.6,
+  totalPnLSol: 0.0,
+  winRatePct: 0.0,
+  dailyVolumeSol: 0.0,
   heliusStatus: "CONNECTED",
   heliusLatencyMs: 24,
   admissionScoreFloor: 600,
@@ -70,11 +70,17 @@ let liveSignals: any[] = [];
 let liveLogs: string[] = [
   `[${new Date().toLocaleTimeString()}] Cockpit UI & Master Orchestrator initialized.`,
   `[${new Date().toLocaleTimeString()}] WebSocket pipeline connected to Helius Mainnet.`,
-  `[${new Date().toLocaleTimeString()}] Restored liquid balance: 9.616425 SOL (Paper Trading Mode).`,
+  `[${new Date().toLocaleTimeString()}] Paper wallet initialized at 5.000000 SOL with no closed trades.`,
   `[${new Date().toLocaleTimeString()}] Admission Gatekeeper active: score floor >= 600.`,
 ];
 let activeAgentsData: any[] = [];
 let recentTrades: any[] = [];
+let strategyAdjustments: any[] = [];
+let maxValidationScorecard: any = null;
+let maxStrategyReview: any = null;
+let pythonBridgeSocket: WebSocket | null = null;
+let pythonBridgeReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let telemetryRevision = Date.now();
 
 // Broadcast helper to all connected browser/Python WebSocket clients
 let connectedWsClients: Set<WebSocket> = new Set();
@@ -93,6 +99,12 @@ function broadcastTelemetry(payload: any) {
 
 // Process incoming payload whether from HTTP POST or WebSocket
 function processIncomingPayload(data: any, sourceName = "live_main.py") {
+  telemetryRevision += 1;
+  const incomingLogs = Array.isArray(data.logs)
+    ? data.logs
+    : data.log
+    ? [data.log]
+    : [];
   bridgeStatus.packetsReceived += 1;
   bridgeStatus.lastPingTimestamp = Date.now();
   bridgeStatus.connected = true;
@@ -146,6 +158,16 @@ function processIncomingPayload(data: any, sourceName = "live_main.py") {
     activeAgentsData = data.agents;
   }
 
+  if (Array.isArray(data.strategy_adjustments)) {
+    strategyAdjustments = data.strategy_adjustments.slice(-50);
+  }
+  if (data.max_validation_scorecard) {
+    maxValidationScorecard = data.max_validation_scorecard;
+  }
+  if (data.max_strategy_review) {
+    maxStrategyReview = data.max_strategy_review;
+  }
+
   // New Trade Execution
   if (data.trade) {
     recentTrades.unshift({ ...data.trade, id: data.trade.id || `tx-${Date.now()}`, timestamp: Date.now() });
@@ -162,10 +184,49 @@ function processIncomingPayload(data: any, sourceName = "live_main.py") {
     portfolio: livePortfolio,
     positions: livePositions,
     signals: liveSignals,
-    logs: liveLogs,
+    logs: incomingLogs,
     agents: activeAgentsData,
+    strategy_adjustments: strategyAdjustments,
+    max_validation_scorecard: maxValidationScorecard,
+    max_strategy_review: maxStrategyReview,
     trades: recentTrades,
-    timestamp: Date.now()
+    timestamp: telemetryRevision
+  });
+}
+
+function connectPythonBridge(): void {
+  if (pythonBridgeReconnectTimer) {
+    clearTimeout(pythonBridgeReconnectTimer);
+    pythonBridgeReconnectTimer = null;
+  }
+  if (pythonBridgeSocket && (pythonBridgeSocket.readyState === WebSocket.OPEN || pythonBridgeSocket.readyState === WebSocket.CONNECTING)) return;
+  const socket = new WebSocket(process.env.HOODY_PYTHON_BRIDGE_URL || 'ws://localhost:8765');
+  pythonBridgeSocket = socket;
+  socket.on('open', () => {
+    bridgeStatus.connected = true;
+    bridgeStatus.endpoint = process.env.HOODY_PYTHON_BRIDGE_URL || 'ws://localhost:8765';
+    bridgeStatus.source = 'main_bot.py';
+    console.log('[Python Bridge] Connected to main_bot.py');
+  });
+  socket.on('message', (message: WebSocket.RawData) => {
+    try {
+      processIncomingPayload(JSON.parse(message.toString()), 'main_bot.py');
+    } catch (error) {
+      console.warn('[Python Bridge] Invalid telemetry frame:', error);
+    }
+  });
+  socket.on('close', () => {
+    if (pythonBridgeSocket === socket) pythonBridgeSocket = null;
+    bridgeStatus.connected = false;
+    if (!pythonBridgeReconnectTimer) {
+      pythonBridgeReconnectTimer = setTimeout(() => {
+        pythonBridgeReconnectTimer = null;
+        connectPythonBridge();
+      }, 2000);
+    }
+  });
+  socket.on('error', () => {
+    socket.close();
   });
 }
 
@@ -320,7 +381,9 @@ app.get("/api/telemetry", (req, res) => {
     logs: liveLogs,
     agents: activeAgentsData,
     recentTrades,
-    timestamp: Date.now()
+    max_validation_scorecard: maxValidationScorecard,
+    max_strategy_review: maxStrategyReview,
+    timestamp: telemetryRevision
   });
 });
 
@@ -915,6 +978,36 @@ async function setupViteAndListen() {
 
   // Initialize WebSocket Server on /ws
   const wss = new WebSocketServer({ server, path: '/ws' });
+  let startupErrorHandled = false;
+
+  const handleStartupError = (error: NodeJS.ErrnoException) => {
+    if (startupErrorHandled) return;
+    startupErrorHandled = true;
+
+    if (error.code !== 'EADDRINUSE') {
+      console.error('[Hoody Cockpit] Failed to start server:', error);
+      process.exitCode = 1;
+      return;
+    }
+
+    const request = http.get(`http://127.0.0.1:${PORT}/api/health`, (response) => {
+      response.resume();
+      if (response.statusCode === 200) {
+        console.log(`[Hoody Cockpit] Reusing the existing server on http://127.0.0.1:${PORT}; no duplicate process started.`);
+        wss.close();
+        setImmediate(() => process.exit(0));
+        return;
+      }
+      console.error(`[Hoody Cockpit] Port ${PORT} is already in use by another service.`);
+      process.exitCode = 1;
+    });
+    request.on('error', () => {
+      console.error(`[Hoody Cockpit] Port ${PORT} is already in use by another service.`);
+      process.exitCode = 1;
+    });
+  };
+
+  wss.on('error', handleStartupError);
 
   wss.on('connection', (ws: WebSocket, req) => {
     connectedWsClients.add(ws);
@@ -932,6 +1025,7 @@ async function setupViteAndListen() {
       signals: liveSignals,
       logs: liveLogs,
       agents: activeAgentsData,
+      strategy_adjustments: strategyAdjustments,
       trades: recentTrades,
       timestamp: Date.now()
     }));
@@ -982,8 +1076,13 @@ async function setupViteAndListen() {
     });
   }
 
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    handleStartupError(error);
+  });
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Hoody Cockpit server running with WebSocket support on http://0.0.0.0:${PORT}`);
+    connectPythonBridge();
   });
 }
 
